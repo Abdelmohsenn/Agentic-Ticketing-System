@@ -1,1 +1,46 @@
-.venv
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Python virtualenvs
+.venv/
+venv/
+env/
+
+# Python bytecode / caches
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.cache/
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+.wheels/
+pip-wheel-metadata/
+
+# Local runtime / Docker data
+ollama-data/
+data/
+*.log
+*.sqlite3
+
+# Editors / OS
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db
