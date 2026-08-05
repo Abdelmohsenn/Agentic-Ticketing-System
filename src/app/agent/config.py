@@ -16,12 +16,18 @@ load_dotenv(find_dotenv(usecwd=True))
 
 @dataclass(frozen=True)
 class Settings:
+    # --- LLM config (unchanged — llm.py depends on these exact names) ---
     model_provider: str
     model_name: str
     model_temperature: float
 
     openai_api_key: str | None = None
     ollama_base_url: str | None = None
+
+    # --- Database / embeddings config ---
+    database_url: str = ""
+    embedding_model: str = "intfloat/multilingual-e5-large"
+    embedding_dim: int = 1024
 
 
 def load_settings() -> Settings:
@@ -54,12 +60,27 @@ def load_settings() -> Settings:
             "OLLAMA_BASE_URL is required when MODEL_PROVIDER=ollama."
         )
 
+    # --- Database / embeddings ---
+    database_url = os.getenv("DATABASE_URL")
+    if not database_url:
+        raise ValueError("DATABASE_URL is required.")
+
+    embedding_model = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-large")
+
+    try:
+        embedding_dim = int(os.getenv("EMBEDDING_DIM", "1024"))
+    except ValueError:
+        raise ValueError("EMBEDDING_DIM must be an integer.")
+
     return Settings(
         model_provider=provider,
         model_name=model_name,
         model_temperature=temperature,
         openai_api_key=openai_key,
         ollama_base_url=ollama_url,
+        database_url=database_url,
+        embedding_model=embedding_model,
+        embedding_dim=embedding_dim,
     )
 
 
