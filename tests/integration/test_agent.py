@@ -3,10 +3,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src" / "app" / "agent"))
 
-from agent import agent
+from agent import build_agent
 
 
 def test_agent_invoke_returns_response():
+    agent = build_agent()
     result = agent.invoke(
         {"messages": [{
             "role": "user",
@@ -16,6 +17,8 @@ def test_agent_invoke_returns_response():
 
     reply = result["messages"][-1].content
 
-    print("Agent reply:", reply)
+    return reply
     
-test_agent_invoke_returns_response()
+    
+reply = test_agent_invoke_returns_response()
+print("Agent reply:", reply)
