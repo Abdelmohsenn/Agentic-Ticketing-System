@@ -55,11 +55,6 @@ def load_settings() -> Settings:
             "OPENAI_API_KEY is required when MODEL_PROVIDER=openai."
         )
 
-    if provider == "ollama" and not ollama_url:
-        raise ValueError(
-            "OLLAMA_BASE_URL is required when MODEL_PROVIDER=ollama."
-        )
-
     # --- Database / embeddings ---
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
