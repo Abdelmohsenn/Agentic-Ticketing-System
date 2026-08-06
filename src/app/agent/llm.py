@@ -4,7 +4,7 @@ llm.py
 Creates and returns the configured chat model.
 """
 
-from config import settings
+from .config import settings
 
 from langchain_openai import ChatOpenAI
 from langchain_ollama import ChatOllama
@@ -30,3 +30,5 @@ def get_llm():
         )
 
     raise ValueError(f"Unsupported provider: {settings.model_provider}")
+
+get_llm()
