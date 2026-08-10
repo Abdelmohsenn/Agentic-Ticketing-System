@@ -1,6 +1,6 @@
 from datetime import date, datetime
 
-from sqlalchemy import Date, DateTime, ForeignKey, String, Text, func
+from sqlalchemy import Date, DateTime, ForeignKey, String, Text, UniqueConstraint, func
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -8,6 +8,11 @@ from app.core.db import Base
 
 class UserTable(Base):
     __tablename__ = "users"
+    # Named explicitly so create_all and Alembic agree. Left to Postgres, the
+    # metadata path would produce "users_mobile_no_key" while the migration
+    # produces "uq_users_mobile_no" — same constraint, different name, and
+    # tests asserting on the name would only pass on one of the two.
+    __table_args__ = (UniqueConstraint("mobile_no", name="uq_users_mobile_no"),)
 
     user_national_id: Mapped[str] = mapped_column(String(14), primary_key=True)
     first_name: Mapped[str] = mapped_column(String(50))
