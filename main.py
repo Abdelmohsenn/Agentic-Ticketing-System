@@ -18,7 +18,7 @@ def answer_question(question: str) -> str:
     query_vec = get_embedding_provider().embed_query(question)
 
     with get_session() as session:
-        results = PgVectorRetriever(session).search(query_vec, top_k=3)
+        results = PgVectorRetriever(session).search(query_vec, top_k=32)
 
     if not results:
         return "No relevant context found in the knowledge base."
@@ -41,7 +41,7 @@ def main() -> None:
     print("Ingesting knowledge base from", KB_DIR)
     ingest_directory(KB_DIR)
 
-    question = sys.argv[1] if len(sys.argv) > 1 else "متى يبدأ التقديم؟"
+    question = sys.argv[1] if len(sys.argv) > 1 else input("\nQuestion: ").strip()
     print(f"\nQuestion: {question}\n")
     print("Answer:", answer_question(question))
 

@@ -114,8 +114,11 @@ def extract_qa_chunks(data: list[dict[str, Any]]) -> list[ChunkPair]:
 def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
     """Tracks_Merged-V2.json shape: Program + Scope[category][track][section]."""
     program = data.get("Program", "")
+    scope = data.get("Scope", {})
+    total_tracks = sum(len(tracks) for tracks in scope.values())
+
     chunks: list[ChunkPair] = []
-    for category, tracks in data.get("Scope", {}).items():
+    for category, tracks in scope.items():
         for track_name, sections in tracks.items():
             for section_name, value in sections.items():
                 content = (
@@ -131,6 +134,7 @@ def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
                     "category": category,
                     "track": track_name,
                     "section": section_name,
+                    "total_tracks": total_tracks,
                 }
                 chunks.append((content, metadata))
     return chunks
