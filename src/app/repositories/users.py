@@ -1,0 +1,146 @@
+"""User repository.
+
+Every function takes the session as its first argument and flushes rather than
+commits — the caller owns the transaction boundary (see `app.core.db.session_scope`
+or the FastAPI `get_session` dependency). That keeps several repository calls
+composable inside one unit of work.
+
+Writes that can trip a constraint run inside a savepoint, so a raised
+`DuplicateUserError` leaves the session usable instead of poisoned.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.models import UserTable
+from app.repositories.errors import (
+    UNIQUE_VIOLATION,
+    DuplicateUserError,
+    UserNotFoundError,
+    sqlstate,
+)
+
+
+async def create_user(
+    session: AsyncSession,
+    *,
+    national_id: str,
+    first_name: str,
+    last_name: str,
+    mobile_no: str,
+    grad_date: date | None = None,
+) -> UserTable:
+    """Insert a new user.
+
+    Raises `DuplicateUserError` if the national_id or mobile_no is taken.
+    """
+    user = UserTable(
+        user_national_id=national_id,
+        first_name=first_name,
+        last_name=last_name,
+        mobile_no=mobile_no,
+        grad_date=grad_date,
+    )
+
+    # Both the add and the flush must sit inside the savepoint. Adding first
+    # would let the failed flush deactivate the outer transaction, leaving the
+    # caller's session unusable.
+    try:
+        async with session.begin_nested():
+            session.add(user)
+            await session.flush()
+    except IntegrityError as exc:
+        if sqlstate(exc) == UNIQUE_VIOLATION:
+            raise DuplicateUserError(
+                f"user {national_id!r} or mobile {mobile_no!r} already exists"
+            ) from exc
+        raise
+
+    return user
+
+
+async def get_user(session: AsyncSession, national_id: str) -> UserTable | None:
+    return await session.get(UserTable, national_id)
+
+
+async def get_user_or_raise(session: AsyncSession, national_id: str) -> UserTable:
+    user = await session.get(UserTable, national_id)
+    if user is None:
+        raise UserNotFoundError(national_id)
+    return user
+
+
+async def get_user_by_mobile(session: AsyncSession, mobile_no: str) -> UserTable | None:
+    stmt = select(UserTable).where(UserTable.mobile_no == mobile_no)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def user_exists(session: AsyncSession, national_id: str) -> bool:
+    stmt = select(UserTable.user_national_id).where(
+        UserTable.user_national_id == national_id
+    )
+    return (await session.execute(stmt)).scalar_one_or_none() is not None
+
+
+async def list_users(
+    session: AsyncSession, *, limit: int = 50, offset: int = 0
+) -> list[UserTable]:
+    stmt = (
+        select(UserTable)
+        .order_by(UserTable.user_national_id)
+        .limit(limit)
+        .offset(offset)
+    )
+    return list((await session.execute(stmt)).scalars().all())
+
+
+async def update_user(
+    session: AsyncSession,
+    national_id: str,
+    *,
+    first_name: str | None = None,
+    last_name: str | None = None,
+    mobile_no: str | None = None,
+    grad_date: date | None = None,
+) -> UserTable:
+    """Patch the given fields. Omitted arguments are left untouched.
+
+    `grad_date` cannot be cleared through this function — passing None means
+    "leave it alone", matching the other fields.
+    """
+    user = await get_user_or_raise(session, national_id)
+
+    try:
+        async with session.begin_nested():
+            if first_name is not None:
+                user.first_name = first_name
+            if last_name is not None:
+                user.last_name = last_name
+            if mobile_no is not None:
+                user.mobile_no = mobile_no
+            if grad_date is not None:
+                user.grad_date = grad_date
+            await session.flush()
+    except IntegrityError as exc:
+        if sqlstate(exc) == UNIQUE_VIOLATION:
+            raise DuplicateUserError(f"mobile {mobile_no!r} already exists") from exc
+        raise
+
+    return user
+
+
+async def delete_user(session: AsyncSession, national_id: str) -> bool:
+    """Delete a user and, by cascade, their tickets, chats, messages and
+    summaries. Returns False if the user did not exist."""
+    user = await session.get(UserTable, national_id)
+    if user is None:
+        return False
+
+    await session.delete(user)
+    await session.flush()
+    return True

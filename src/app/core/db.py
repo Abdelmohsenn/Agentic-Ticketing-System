@@ -13,7 +13,7 @@ from app.core.config import Settings, get_settings
 
 
 class Base(DeclarativeBase):
-    """Declarative base that all tables in app.db_models inherit from."""
+    """Declarative base that all tables in app.models inherit from."""
 
 
 def create_engine(settings: Settings | None = None) -> AsyncEngine:
