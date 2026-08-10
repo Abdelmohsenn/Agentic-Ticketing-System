@@ -13,5 +13,8 @@ class SearchResult:
 
 class Retriever(Protocol):
     async def search(
-        self, query_embedding: list[float], top_k: int = 5
+        self,
+        query_embedding: list[float],
+        top_k: int = 5,
+        filters: dict[str, Any] | None = None,
     ) -> list[SearchResult]: ...

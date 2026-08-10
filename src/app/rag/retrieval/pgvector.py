@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -10,7 +12,11 @@ class PgVectorRetriever(Retriever):
         self._session = session
 
     async def search(
-        self, query_embedding: list[float], top_k: int = 5
+        self,
+        query_embedding: list[float],
+        top_k: int = 5,
+        filters: dict[str, Any] | None = None,
+        min_score: float = 0.0,
     ) -> list[SearchResult]:
         distance = DocumentChunk.embedding.cosine_distance(query_embedding)
         stmt = (
@@ -19,6 +25,13 @@ class PgVectorRetriever(Retriever):
             .order_by(distance)
             .limit(top_k)
         )
+        # JSONB containment: the chunk's metadata must include every key/value
+        # in `filters`. Chunks without those keys at all are excluded, which is
+        # how track scoping drops docx and Q&A chunks from a track question.
+        if filters:
+            stmt = stmt.where(DocumentChunk.chunk_metadata.contains(filters))
+        if min_score > 0.0:
+            stmt = stmt.where(distance <= 1 - min_score)
 
         results: list[SearchResult] = []
         for chunk, document, dist in await self._session.execute(stmt):
@@ -36,3 +49,13 @@ class PgVectorRetriever(Retriever):
                 )
             )
         return results
+
+    async def list_metadata_values(self, key: str) -> list[str]:
+        """Every distinct value stored under `key` in chunk_metadata.
+
+        Used to discover which tracks exist so a question can be matched
+        against them without hardcoding the list.
+        """
+        stmt = select(DocumentChunk.chunk_metadata[key].astext).distinct()
+        rows = await self._session.execute(stmt)
+        return [value for (value,) in rows if value]
