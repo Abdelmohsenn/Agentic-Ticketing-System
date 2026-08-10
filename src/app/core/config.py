@@ -86,3 +86,9 @@ def load_settings() -> Settings:
 
 # Singleton used throughout the project
 settings = load_settings()
+
+
+def get_settings() -> Settings:
+    """Accessor used by modules that import get_settings instead of the
+    module-level singleton directly (e.g. app.core.db, app.rag.*)."""
+    return settings
