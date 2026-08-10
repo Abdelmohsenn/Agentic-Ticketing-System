@@ -40,6 +40,9 @@ class Settings(BaseSettings):
     )
     embedding_dim: int = Field(default=1024, alias="EMBEDDING_DIM")
 
+    # --- Retrieval ---
+    top_k: int = Field(default=3, alias="TOP_K")
+
     # --- LLM ---
     llm_provider: Literal["openai", "ollama"] = Field(
         default="ollama", alias="LLM_PROVIDER"

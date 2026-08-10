@@ -7,6 +7,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
 from app.contracts.llm import Message
+from app.core.config import get_settings
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.ingestion.pipeline import ingest_directory
@@ -67,10 +68,7 @@ async def answer_question(question: str) -> str:
         if section:
             filters["section"] = section
 
-        # A single (track, section) pair only ever has 1-2 chunks; a track
-        # with no section match has ~9-10 total, and 32 was previously
-        # returning every chunk in the whole KB when neither matched.
-        top_k = 5 if section else 12
+        top_k = get_settings().top_k
         results = await retriever.search(query_vec, top_k=top_k, filters=filters or None)
 
     if not results:
@@ -79,7 +77,7 @@ async def answer_question(question: str) -> str:
     context = "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
     print(f"--- Retrieved context (track_filter={track_filter}, section={section}) ---")
     for r in results:
-        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:80]}")
+        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:200]}")
     print("-------------------------")
 
     messages = [
@@ -105,7 +103,6 @@ async def main() -> None:
             if not question:
                 continue
 
-            print(f"\nQuestion: {question}\n")
             print("Answer:", await answer_question(question))
     finally:
         # The loop runs until the user quits, so disposing has to happen here
