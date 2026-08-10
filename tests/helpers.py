@@ -8,8 +8,12 @@ from __future__ import annotations
 
 from datetime import date
 
+from app.core.config import get_settings
 from app.models import UserTable
+from app.rag.models import Document, DocumentChunk
 from app.schemas import Ticket
+
+EMBEDDING_DIM = get_settings().embedding_dim
 
 # Egyptian national IDs are 14 digits. These are structurally plausible but
 # fake. mobile_no carries a UNIQUE constraint, so each helper needs its own.
@@ -56,4 +60,48 @@ def make_ticket(
         status=status,
         source=source,
         program_name=program_name,
+    )
+
+
+# ---------------------------------------------------------------------------
+# Knowledge-base builders
+# ---------------------------------------------------------------------------
+
+
+def make_vector(*components: float, dim: int = EMBEDDING_DIM) -> list[float]:
+    """Build a `dim`-wide vector from the leading components, zero-padded.
+
+    Tests use unit vectors in the first few dimensions so cosine distance is
+    exactly predictable: make_vector(1, 0) against make_vector(0, 1) has
+    cosine distance 1.0, against itself 0.0, and against make_vector(0.8, 0.6)
+    exactly 0.2.
+    """
+    if len(components) > dim:
+        raise ValueError(f"{len(components)} components exceeds dim {dim}")
+    return list(components) + [0.0] * (dim - len(components))
+
+
+def make_document(
+    source_path: str = "/kb/handbook.docx",
+    *,
+    title: str = "Handbook",
+    content_hash: str = "a" * 64,
+) -> Document:
+    return Document(source_path=source_path, title=title, content_hash=content_hash)
+
+
+def make_chunk(
+    document_id,
+    *,
+    chunk_index: int = 0,
+    content: str = "Applications open in September.",
+    embedding: list[float] | None = None,
+    metadata: dict | None = None,
+) -> DocumentChunk:
+    return DocumentChunk(
+        document_id=document_id,
+        chunk_index=chunk_index,
+        content=content,
+        embedding=embedding if embedding is not None else make_vector(1.0),
+        chunk_metadata=metadata if metadata is not None else {},
     )

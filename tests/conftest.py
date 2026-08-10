@@ -37,7 +37,11 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import Base
 from app.models import ChatSummaryTable, ChatTable, MessageTable, TicketTable, UserTable
-from tests.helpers import OTHER_NATIONAL_ID, make_user
+
+# Imported so the knowledge-base tables land on Base.metadata and get built by
+# create_all alongside the ticketing ones.
+from app.rag.models import Document, DocumentChunk
+from tests.helpers import OTHER_NATIONAL_ID, make_chunk, make_document, make_user
 
 DEFAULT_TEST_DB = "ticketing_system_test"
 
@@ -126,6 +130,15 @@ async def engine(test_db_url: URL) -> AsyncIterator[AsyncEngine]:
 
     eng = create_async_engine(test_db_url, poolclass=NullPool)
     async with eng.begin() as conn:
+        # Best effort: the ticketing tables do not need pgvector, but the
+        # knowledge-base tables in app.rag.models do. Enabling it here means a
+        # RAG test can be added later without touching this fixture. Servers
+        # without the extension installed simply carry on.
+        try:
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        except Exception:
+            pass
+
         await conn.run_sync(Base.metadata.create_all)
 
     yield eng
@@ -219,6 +232,27 @@ async def summary(session: AsyncSession, user: UserTable) -> ChatSummaryTable:
 @pytest_asyncio.fixture
 async def message(session: AsyncSession, chat: ChatTable) -> MessageTable:
     row = MessageTable(chat_id=chat.chat_id, type="user", content="Hello.")
+    session.add(row)
+    await session.flush()
+    return row
+
+
+# --------------------------------------------------------------------------
+# Knowledge base
+# --------------------------------------------------------------------------
+
+
+@pytest_asyncio.fixture
+async def document(session: AsyncSession) -> Document:
+    row = make_document()
+    session.add(row)
+    await session.flush()
+    return row
+
+
+@pytest_asyncio.fixture
+async def chunk(session: AsyncSession, document: Document) -> DocumentChunk:
+    row = make_chunk(document.id)
     session.add(row)
     await session.flush()
     return row

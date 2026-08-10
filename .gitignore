@@ -50,3 +50,5 @@ scripts/smoke_test.py
 *~
 .DS_Store
 Thumbs.db
+
+explanation.md
