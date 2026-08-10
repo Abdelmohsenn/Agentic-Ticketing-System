@@ -13,7 +13,7 @@ class E5EmbeddingProvider:
     """
 
     def __init__(self, model_name: str):
-        self._model = SentenceTransformer(model_name)
+        self._model = SentenceTransformer(model_name, device="cpu")
 
     def embed_documents(self, texts: list[str]) -> list[list[float]]:
         prefixed = [f"passage: {t}" for t in texts]

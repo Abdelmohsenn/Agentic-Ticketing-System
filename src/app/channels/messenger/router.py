@@ -7,12 +7,13 @@ import os
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import PlainTextResponse
 
-from app.agent.agent import build_agent
+from app.assistant import Assistant
 from .client import send_message
 from .security import verify_signature
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+assistant = Assistant()
 
 
 def _get_setting(name: str) -> str:
@@ -70,12 +71,7 @@ async def messenger_webhook(request: Request):
             logger.info("Incoming Messenger message from %s: %s", sender_id, message_text)
 
             try:
-                agent = build_agent()
-                response = agent.invoke({"input": message_text})
-                if isinstance(response, dict):
-                    reply_text = response.get("output") or response.get("content") or str(response)
-                else:
-                    reply_text = str(response)
+                reply_text = assistant.answer(message_text)
             except Exception:
                 logger.exception("Messenger agent invocation failed")
                 reply_text = "Sorry, I could not process that message right now."
