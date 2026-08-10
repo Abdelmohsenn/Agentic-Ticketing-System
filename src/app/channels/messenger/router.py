@@ -7,13 +7,13 @@ import os
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import PlainTextResponse
 
-from app.assistant import Assistant
+from app.assistant import ITI_Assistant
 from .client import send_message
 from .security import verify_signature
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
-assistant = Assistant()
+assistant = ITI_Assistant()
 
 
 def _get_setting(name: str) -> str:

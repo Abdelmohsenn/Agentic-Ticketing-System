@@ -20,6 +20,7 @@ class Settings:
     model_provider: str
     model_name: str
     model_temperature: float
+    rag_gate_model_name: str
 
     openai_api_key: str | None = None
     ollama_base_url: str | None = None
@@ -47,6 +48,8 @@ def load_settings() -> Settings:
     model_name = os.getenv("MODEL_NAME")
     if not model_name:
         raise ValueError("MODEL_NAME is required.")
+
+    rag_gate_model_name = os.getenv("RAG_GATE_MODEL_NAME") or model_name
 
     try:
         temperature = float(os.getenv("MODEL_TEMPERATURE", "0.2"))
@@ -87,6 +90,7 @@ def load_settings() -> Settings:
         model_provider=provider,
         model_name=model_name,
         model_temperature=temperature,
+        rag_gate_model_name=rag_gate_model_name,
         openai_api_key=openai_key,
         ollama_base_url=ollama_url,
         groq_api_key=groq_key,
