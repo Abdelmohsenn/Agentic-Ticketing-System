@@ -33,6 +33,55 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     return chunks
 
 
+def extract_docx_sections(path: Path) -> list[tuple[str | None, str]]:
+    """Group a docx's paragraphs by Word heading style: (heading, body) pairs.
+
+    Body text preceding the first heading is kept as a section with heading=None.
+    """
+    docx = DocxDocument(str(path))
+    sections: list[tuple[str | None, str]] = []
+    heading: str | None = None
+    body: list[str] = []
+
+    for p in docx.paragraphs:
+        text = p.text.strip()
+        if not text:
+            continue
+        if p.style.name.startswith("Heading"):
+            if body:
+                sections.append((heading, "\n".join(body)))
+                body = []
+            heading = text
+        else:
+            body.append(text)
+
+    if body:
+        sections.append((heading, "\n".join(body)))
+
+    return sections
+
+
+def chunk_docx_by_header(path: Path) -> list[ChunkPair] | None:
+    """Chunk a docx by its Word heading structure, one chunk per section.
+
+    Returns None if the document has no heading-styled paragraphs at all, so
+    the caller can fall back to fixed-size chunking.
+    """
+    sections = extract_docx_sections(path)
+    if not any(heading is not None for heading, _ in sections):
+        return None
+
+    chunks: list[ChunkPair] = []
+    for heading, body in sections:
+        text = f"{heading}\n{body}" if heading else body
+        # A section can still run long (everything up to the next heading);
+        # split it further rather than embedding an oversized chunk.
+        pieces = chunk_text(text) if len(text) > CHUNK_SIZE else [text]
+        for piece in pieces:
+            chunks.append((piece, {"source_type": "docx_section", "heading": heading}))
+    return chunks
+
+
 def _format_value(value: Any) -> str:
     """Render a JSON scalar/list/dict as readable text for embedding."""
     if isinstance(value, str):
@@ -126,7 +175,10 @@ def _persist_document(path: Path, content_hash: str, chunk_pairs: list[ChunkPair
 def ingest_file(path: Path) -> str:
     text = extract_text(path)
     content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    chunk_pairs = [(chunk, {}) for chunk in chunk_text(text)]
+
+    header_chunks = chunk_docx_by_header(path)
+    chunk_pairs = header_chunks if header_chunks is not None else [(c, {}) for c in chunk_text(text)]
+
     return _persist_document(path, content_hash, chunk_pairs)
 
 
