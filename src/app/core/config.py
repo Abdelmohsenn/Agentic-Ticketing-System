@@ -23,6 +23,7 @@ class Settings:
 
     openai_api_key: str | None = None
     ollama_base_url: str | None = None
+    groq_api_key: str | None = None
 
     # --- Database / embeddings config ---
     database_url: str = ""
@@ -38,9 +39,9 @@ class Settings:
 def load_settings() -> Settings:
     provider = os.getenv("MODEL_PROVIDER", "").strip().lower()
 
-    if provider not in {"openai", "ollama"}:
+    if provider not in {"openai", "ollama", "groq"}:
         raise ValueError(
-            "MODEL_PROVIDER must be either 'openai' or 'ollama'."
+            "MODEL_PROVIDER must be one of 'openai', 'ollama', or 'groq'."
         )
 
     model_name = os.getenv("MODEL_NAME")
@@ -54,15 +55,16 @@ def load_settings() -> Settings:
 
     openai_key = os.getenv("OPENAI_API_KEY")
     ollama_url = os.getenv("OLLAMA_BASE_URL")
+    groq_key = os.getenv("GROQ_API_KEY")
 
     if provider == "openai" and not openai_key:
         raise ValueError(
             "OPENAI_API_KEY is required when MODEL_PROVIDER=openai."
         )
 
-    if provider == "ollama" and not ollama_url:
+    if provider == "groq" and not groq_key:
         raise ValueError(
-            "OLLAMA_BASE_URL is required when MODEL_PROVIDER=ollama."
+            "GROQ_API_KEY is required when MODEL_PROVIDER=groq."
         )
 
     # --- Database / embeddings ---
@@ -87,6 +89,7 @@ def load_settings() -> Settings:
         model_temperature=temperature,
         openai_api_key=openai_key,
         ollama_base_url=ollama_url,
+        groq_api_key=groq_key,
         database_url=database_url,
         embedding_model=embedding_model,
         embedding_dim=embedding_dim,
