@@ -1,3 +1,10 @@
+"""Async SQLAlchemy engine and session.
+
+One Postgres holds everything: the ticketing tables (`app.models`) and the
+knowledge base with its pgvector index (`app.rag.models`). Both inherit from
+the `Base` here, so Alembic sees one metadata object and one migration chain.
+"""
+
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -13,7 +20,7 @@ from app.core.config import Settings, get_settings
 
 
 class Base(DeclarativeBase):
-    """Declarative base that all tables in app.models inherit from."""
+    """Declarative base for every table in the project."""
 
 
 def create_engine(settings: Settings | None = None) -> AsyncEngine:

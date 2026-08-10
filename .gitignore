@@ -33,16 +33,20 @@ pip-wheel-metadata/
 
 # Local runtime / Docker data
 ollama-data/
-data/
 *.log
 *.sqlite3
 
+# Model / embedding caches
+.cache/huggingface/
+models/
+
+scripts/smoke_test.py
+
 # Editors / OS
+.vscode/
 .idea/
 *.swp
 *.swo
 *~
 .DS_Store
 Thumbs.db
-
-scripts/smoke_test.py

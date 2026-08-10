@@ -1,4 +1,17 @@
+"""Application configuration.
+
+The single place that reads environment variables. Everything else takes a
+`Settings` instance or calls `get_settings()`.
+
+Loading is deliberately total: every field outside DATABASE_URL has a default,
+so importing this module never raises. Requirements that only matter to one
+subsystem — an OpenAI key, for instance — are checked where that subsystem is
+built, not here. That keeps the database tests runnable without any LLM
+configuration at all.
+"""
+
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -11,11 +24,33 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
+    # --- Database ---
     database_url: str = Field(alias="DATABASE_URL")
 
     db_echo: bool = Field(default=False, alias="DB_ECHO")
     db_pool_size: int = Field(default=5, alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=10, alias="DB_MAX_OVERFLOW")
+
+    # --- Embeddings ---
+    # Multilingual model — the knowledge base is largely Arabic.
+    # embedding_dim must match the model's output width AND the vector column
+    # in migrations; changing it means a migration plus a full re-ingest.
+    embedding_model: str = Field(
+        default="intfloat/multilingual-e5-large", alias="EMBEDDING_MODEL"
+    )
+    embedding_dim: int = Field(default=1024, alias="EMBEDDING_DIM")
+
+    # --- LLM ---
+    llm_provider: Literal["openai", "ollama"] = Field(
+        default="ollama", alias="LLM_PROVIDER"
+    )
+    llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
+    llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
+
+    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
+    ollama_base_url: str = Field(
+        default="http://localhost:11434", alias="OLLAMA_BASE_URL"
+    )
 
 
 @lru_cache

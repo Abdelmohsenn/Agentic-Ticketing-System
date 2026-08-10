@@ -1,3 +1,11 @@
+"""Alembic environment.
+
+Every module's models are imported here so autogenerate sees the full metadata
+and produces one migration chain across the ticketing tables and the knowledge
+base. If you add a module with tables, import it below or its migrations will
+silently not generate.
+"""
+
 import asyncio
 from logging.config import fileConfig
 
@@ -9,8 +17,9 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from app.core.config import get_settings
 from app.core.db import Base
 
-# Importing the tables registers them on Base.metadata for autogenerate.
+# Imported for side effects: registers tables on Base.metadata.
 import app.models  # noqa: F401
+import app.rag.models  # noqa: F401
 
 config = context.config
 
