@@ -12,4 +12,6 @@ class SearchResult:
 
 
 class Retriever(Protocol):
-    def search(self, query_embedding: list[float], top_k: int = 5) -> list[SearchResult]: ...
+    async def search(
+        self, query_embedding: list[float], top_k: int = 5
+    ) -> list[SearchResult]: ...
