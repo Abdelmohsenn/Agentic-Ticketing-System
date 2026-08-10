@@ -40,6 +40,55 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     return chunks
 
 
+def extract_docx_sections(path: Path) -> list[tuple[str | None, str]]:
+    """Group a docx's paragraphs by Word heading style: (heading, body) pairs.
+
+    Body text preceding the first heading is kept as a section with heading=None.
+    """
+    docx = DocxDocument(str(path))
+    sections: list[tuple[str | None, str]] = []
+    heading: str | None = None
+    body: list[str] = []
+
+    for p in docx.paragraphs:
+        text = p.text.strip()
+        if not text:
+            continue
+        if p.style.name.startswith("Heading"):
+            if body:
+                sections.append((heading, "\n".join(body)))
+                body = []
+            heading = text
+        else:
+            body.append(text)
+
+    if body:
+        sections.append((heading, "\n".join(body)))
+
+    return sections
+
+
+def chunk_docx_by_header(path: Path) -> list[ChunkPair] | None:
+    """Chunk a docx by its Word heading structure, one chunk per section.
+
+    Returns None if the document has no heading-styled paragraphs at all, so
+    the caller can fall back to fixed-size chunking.
+    """
+    sections = extract_docx_sections(path)
+    if not any(heading is not None for heading, _ in sections):
+        return None
+
+    chunks: list[ChunkPair] = []
+    for heading, body in sections:
+        text = f"{heading}\n{body}" if heading else body
+        # A section can still run long (everything up to the next heading);
+        # split it further rather than embedding an oversized chunk.
+        pieces = chunk_text(text) if len(text) > CHUNK_SIZE else [text]
+        for piece in pieces:
+            chunks.append((piece, {"source_type": "docx_section", "heading": heading}))
+    return chunks
+
+
 def _format_value(value: Any) -> str:
     """Render a JSON scalar/list/dict as readable text for embedding."""
     if isinstance(value, str):
@@ -147,11 +196,25 @@ async def _persist_document(
 
 
 async def ingest_file(session: AsyncSession, path: Path) -> str:
-    """Ingest one .docx. Its chunks carry no metadata — the format has no
-    structure to record beyond the document title."""
+    """Ingest one .docx.
+
+    Chunks by Word heading structure where the document has headings, so a
+    chunk is a whole section and carries its heading as metadata. Documents
+    with no headings fall back to fixed-size character chunking.
+
+    The hash is taken over the flat text either way, so which strategy ran does
+    not affect whether the document is considered already ingested.
+    """
     text = extract_text(path)
     content_hash = hashlib.sha256(text.encode("utf-8")).hexdigest()
-    chunk_pairs: list[ChunkPair] = [(chunk, {}) for chunk in chunk_text(text)]
+
+    header_chunks = chunk_docx_by_header(path)
+    chunk_pairs: list[ChunkPair] = (
+        header_chunks
+        if header_chunks is not None
+        else [(chunk, {}) for chunk in chunk_text(text)]
+    )
+
     return await _persist_document(session, path, content_hash, chunk_pairs)
 
 
