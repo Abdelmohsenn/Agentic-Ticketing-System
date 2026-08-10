@@ -17,32 +17,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.rag.ingestion import pipeline
 from app.rag.models import Document, DocumentChunk
-from tests.helpers import EMBEDDING_DIM, make_vector
-
-
-class FakeEmbedder:
-    """Deterministic stand-in for E5EmbeddingProvider.
-
-    Returns a distinct unit vector per input so chunks stay distinguishable,
-    and records what it was asked to embed.
-    """
-
-    def __init__(self) -> None:
-        self.calls: list[list[str]] = []
-
-    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
-        self.calls.append(list(texts))
-        return [make_vector(*([0.0] * i + [1.0])) for i in range(len(texts))]
-
-    async def embed_query(self, text: str) -> list[float]:
-        return make_vector(1.0)
-
-
-@pytest.fixture
-def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
-    embedder = FakeEmbedder()
-    monkeypatch.setattr(pipeline, "get_embedding_provider", lambda: embedder)
-    return embedder
+from tests.conftest import FakeEmbedder
+from tests.helpers import EMBEDDING_DIM
 
 
 @pytest.fixture

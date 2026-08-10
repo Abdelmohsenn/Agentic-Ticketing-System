@@ -41,7 +41,13 @@ from app.models import ChatSummaryTable, ChatTable, MessageTable, TicketTable, U
 # Imported so the knowledge-base tables land on Base.metadata and get built by
 # create_all alongside the ticketing ones.
 from app.rag.models import Document, DocumentChunk
-from tests.helpers import OTHER_NATIONAL_ID, make_chunk, make_document, make_user
+from tests.helpers import (
+    OTHER_NATIONAL_ID,
+    make_chunk,
+    make_document,
+    make_user,
+    make_vector,
+)
 
 DEFAULT_TEST_DB = "ticketing_system_test"
 
@@ -256,3 +262,32 @@ async def chunk(session: AsyncSession, document: Document) -> DocumentChunk:
     session.add(row)
     await session.flush()
     return row
+
+
+class FakeEmbedder:
+    """Deterministic stand-in for E5EmbeddingProvider.
+
+    Returns a distinct unit vector per input so chunks stay distinguishable,
+    and records what it was asked to embed. The real provider is a ~2GB
+    download and nothing here tests vector quality.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[list[str]] = []
+
+    async def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        self.calls.append(list(texts))
+        return [make_vector(*([0.0] * i + [1.0])) for i in range(len(texts))]
+
+    async def embed_query(self, text: str) -> list[float]:
+        return make_vector(1.0)
+
+
+@pytest.fixture
+def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
+    """Patches the provider lookup inside the ingestion pipeline."""
+    from app.rag.ingestion import pipeline
+
+    embedder = FakeEmbedder()
+    monkeypatch.setattr(pipeline, "get_embedding_provider", lambda: embedder)
+    return embedder
