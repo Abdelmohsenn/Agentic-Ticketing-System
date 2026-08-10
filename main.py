@@ -13,18 +13,68 @@ from app.rag.retrieval.pgvector import PgVectorRetriever
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 
+# Track sections score within a few hundredths of each other under cosine
+# similarity (verified empirically — e.g. "Track Overview" consistently
+# outranks the actually-relevant "Certifications" chunk for a deliverables
+# question), so section routing is done by keyword lookup instead of vector
+# ranking. Keys are section names as stored in chunk_metadata["section"].
+SECTION_KEYWORDS: dict[str, list[str]] = {
+    "Certifications": ["deliverable", "certificat", "kpi"],
+    "Program Content": ["curriculum", "syllabus", "course", "subject"],
+    "Job Profiles": ["job profile", "job title", "career", "role after", "work as"],
+    "Where Graduates Work": ["where graduates work", "employer", "hire", "companies"],
+    "Selection Process": ["selection process", "interview", "exam", "admission"],
+    "Who May Apply": ["eligib", "who may apply", "major", "minimum grade"],
+    "Program Details": ["duration", "total hours", "delivery mode", "how long"],
+    "Prerequisite Resources": ["prerequisite"],
+    "Application Information": ["how to apply", "application deadline", "application portal"],
+    "Track Overview": ["overview", "what is the track", "about the track"],
+}
+
+
+def _detect_track_filter(retriever: PgVectorRetriever, question: str) -> dict[str, str] | None:
+    """Match a known track name mentioned in the question so retrieval can be scoped to it."""
+    question_lower = question.lower()
+    known_tracks = retriever.list_metadata_values("track")
+    matches = [track for track in known_tracks if track.lower() in question_lower]
+    if not matches:
+        return None
+    best_match = max(matches, key=len)
+    return {"track": best_match}
+
+
+def _detect_section_filter(question: str) -> str | None:
+    """Match question phrasing against a fixed keyword->section map."""
+    question_lower = question.lower()
+    for section, keywords in SECTION_KEYWORDS.items():
+        if any(keyword in question_lower for keyword in keywords):
+            return section
+    return None
+
 
 def answer_question(question: str) -> str:
     query_vec = get_embedding_provider().embed_query(question)
 
     with get_session() as session:
-        results = PgVectorRetriever(session).search(query_vec, top_k=32)
+        retriever = PgVectorRetriever(session)
+        track_filter = _detect_track_filter(retriever, question)
+        section = _detect_section_filter(question)
+
+        filters = dict(track_filter) if track_filter else {}
+        if section:
+            filters["section"] = section
+
+        # A single (track, section) pair only ever has 1-2 chunks; a track
+        # with no section match has ~9-10 total, and 32 was previously
+        # returning every chunk in the whole KB when neither matched.
+        top_k = 5 if section else 12
+        results = retriever.search(query_vec, top_k=top_k, filters=filters or None)
 
     if not results:
         return "No relevant context found in the knowledge base."
 
     context = "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
-    print("--- Retrieved context ---")
+    print(f"--- Retrieved context (track_filter={track_filter}, section={section}) ---")
     for r in results:
         print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:80]}")
     print("-------------------------")
@@ -41,9 +91,18 @@ def main() -> None:
     print("Ingesting knowledge base from", KB_DIR)
     ingest_directory(KB_DIR)
 
-    question = sys.argv[1] if len(sys.argv) > 1 else input("\nQuestion: ").strip()
-    print(f"\nQuestion: {question}\n")
-    print("Answer:", answer_question(question))
+    while True:
+        try:
+            question = input("\nQuestion: ").strip()
+        except (EOFError, KeyboardInterrupt):
+            print("\nExiting.")
+            break
+
+        if not question:
+            continue
+
+        print(f"\nQuestion: {question}\n")
+        print("Answer:", answer_question(question))
 
 
 if __name__ == "__main__":

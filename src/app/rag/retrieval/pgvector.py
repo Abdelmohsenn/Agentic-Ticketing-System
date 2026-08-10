@@ -1,3 +1,5 @@
+from typing import Any
+
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,7 +11,13 @@ class PgVectorRetriever(Retriever):
     def __init__(self, session: Session):
         self._session = session
 
-    def search(self, query_embedding: list[float], top_k: int = 5) -> list[SearchResult]:
+    def search(
+        self,
+        query_embedding: list[float],
+        top_k: int = 5,
+        filters: dict[str, Any] | None = None,
+        min_score: float = 0.0,
+    ) -> list[SearchResult]:
         distance = DocumentChunk.embedding.cosine_distance(query_embedding)
         stmt = (
             select(DocumentChunk, Document, distance.label("distance"))
@@ -17,6 +25,10 @@ class PgVectorRetriever(Retriever):
             .order_by(distance)
             .limit(top_k)
         )
+        if filters:
+            stmt = stmt.where(DocumentChunk.chunk_metadata.contains(filters))
+        if min_score > 0.0:
+            stmt = stmt.where(distance <= 1 - min_score)
 
         results: list[SearchResult] = []
         for chunk, document, dist in self._session.execute(stmt):
@@ -30,3 +42,7 @@ class PgVectorRetriever(Retriever):
                 )
             )
         return results
+
+    def list_metadata_values(self, key: str) -> list[str]:
+        stmt = select(DocumentChunk.chunk_metadata[key].astext).distinct()
+        return [value for (value,) in self._session.execute(stmt) if value]
