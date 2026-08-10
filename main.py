@@ -7,6 +7,7 @@ from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
 from app.contracts.llm import Message
 from app.core.db import get_session
+from app.core.config import settings
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.ingestion.pipeline import ingest_directory
 from app.rag.retrieval.pgvector import PgVectorRetriever
@@ -67,7 +68,7 @@ def answer_question(question: str) -> str:
         # A single (track, section) pair only ever has 1-2 chunks; a track
         # with no section match has ~9-10 total, and 32 was previously
         # returning every chunk in the whole KB when neither matched.
-        top_k = 5 if section else 12
+        top_k = settings.top_k if settings.top_k is not None else 3
         results = retriever.search(query_vec, top_k=top_k, filters=filters or None)
 
     if not results:
@@ -76,7 +77,7 @@ def answer_question(question: str) -> str:
     context = "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
     print(f"--- Retrieved context (track_filter={track_filter}, section={section}) ---")
     for r in results:
-        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:80]}")
+        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:200]}")
     print("-------------------------")
 
     messages = [
@@ -101,7 +102,6 @@ def main() -> None:
         if not question:
             continue
 
-        print(f"\nQuestion: {question}\n")
         print("Answer:", answer_question(question))
 
 

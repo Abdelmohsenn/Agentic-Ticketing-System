@@ -28,6 +28,7 @@ class Settings:
     database_url: str = ""
     embedding_model: str = "intfloat/multilingual-e5-large"
     embedding_dim: int = 1024
+    top_k: int = None
 
 
 def load_settings() -> Settings:
@@ -55,11 +56,9 @@ def load_settings() -> Settings:
             "OPENAI_API_KEY is required when MODEL_PROVIDER=openai."
         )
 
-    if provider == "ollama" and not ollama_url:
-        raise ValueError(
-            "OLLAMA_BASE_URL is required when MODEL_PROVIDER=ollama."
-        )
-
+    top_k = os.getenv("TOP_K")
+    if not top_k:
+        raise ValueError("TOP_K is required.")
     # --- Database / embeddings ---
     database_url = os.getenv("DATABASE_URL")
     if not database_url:
@@ -81,6 +80,7 @@ def load_settings() -> Settings:
         database_url=database_url,
         embedding_model=embedding_model,
         embedding_dim=embedding_dim,
+        top_k=top_k,
     )
 
 

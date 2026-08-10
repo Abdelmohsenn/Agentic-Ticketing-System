@@ -194,10 +194,10 @@ def ingest_json_file(path: Path) -> str:
 
 def ingest_directory(directory: Path) -> dict[str, int]:
     summary = {"ingested": 0, "unchanged": 0}
-    for path in sorted(directory.glob("*.docx")):
-        result = ingest_file(path)
-        summary[result] += 1
-        print(f"[{result}] {path.name}")
+    # for path in sorted(directory.glob("*.docx")):
+    #     result = ingest_file(path)
+    #     summary[result] += 1
+    #     print(f"[{result}] {path.name}")
     for path in sorted(directory.glob("*.json")):
         result = ingest_json_file(path)
         summary[result] += 1
