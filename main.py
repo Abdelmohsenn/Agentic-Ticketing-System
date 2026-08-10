@@ -19,7 +19,7 @@ async def answer_question(question: str) -> str:
     query_vec = await get_embedding_provider().embed_query(question)
 
     async with get_container().session() as session:
-        results = await PgVectorRetriever(session).search(query_vec, top_k=3)
+        results = await PgVectorRetriever(session).search(query_vec, top_k=32)
 
     if not results:
         return "No relevant context found in the knowledge base."
@@ -42,7 +42,7 @@ async def main() -> None:
     print("Ingesting knowledge base from", KB_DIR)
     await ingest_directory(KB_DIR)
 
-    question = sys.argv[1] if len(sys.argv) > 1 else "متى يبدأ التقديم؟"
+    question = sys.argv[1] if len(sys.argv) > 1 else input("\nQuestion: ").strip()
     print(f"\nQuestion: {question}\n")
     print("Answer:", await answer_question(question))
 
