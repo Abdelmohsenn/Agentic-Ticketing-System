@@ -1,5 +1,16 @@
+# Local development database.
+#
+# Every value comes from .env — there are no inline defaults here on purpose,
+# so .env.example stays the single place where the defaults are written down.
+# Copy it before your first `docker compose up`:
+#
+#     cp .env.example .env
+#
+# The host port is 5433 rather than 5432 so this does not collide with a
+# Postgres already installed on the machine.
 services:
   postgres:
+    # Must be a pgvector image — the plain "postgres" image lacks the extension.
     image: ${POSTGRES_IMAGE}
     container_name: ${POSTGRES_CONTAINER_NAME}
     restart: unless-stopped
@@ -11,6 +22,7 @@ services:
       - POSTGRES_DB=${POSTGRES_DB}
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      # Runs once, on first start only, to enable the vector extension.
       - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
@@ -19,6 +31,8 @@ services:
       retries: 5
       start_period: 10s
 
+  # Web UI for browsing the database. Optional — start only the database with
+  # `docker compose up -d postgres` if you just need the tests to run.
   pgadmin:
     image: ${PGADMIN_IMAGE}
     container_name: ${PGADMIN_CONTAINER_NAME}
@@ -28,48 +42,13 @@ services:
     environment:
       - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL}
       - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
+      # Skips the extra "set a master password" prompt on every login.
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
     volumes:
       - pgadmin-data:/var/lib/pgadmin
     depends_on:
       postgres:
         condition: service_healthy
-
-  # ollama:
-  #   image: ${OLLAMA_IMAGE}
-  #   container_name: ${OLLAMA_CONTAINER_NAME}
-  #   restart: unless-stopped
-  #   ports:
-  #     - "${OLLAMA_PORT}:11434"
-  #   volumes:
-  #     - ${OLLAMA_DATA_DIR}:/root/.ollama
-  #   environment:
-  #     - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE}
-  #     - NVIDIA_VISIBLE_DEVICES=${NVIDIA_VISIBLE_DEVICES}
-  #     - NVIDIA_DRIVER_CAPABILITIES=compute,utility
-  #   deploy:
-  #     resources:
-  #       reservations:
-  #         devices:
-  #           - driver: nvidia
-  #             count: ${GPU_COUNT}
-  #             capabilities: [gpu]
-  #   healthcheck:
-  #     test: ["CMD", "ollama", "list"]
-  #     interval: 10s
-  #     timeout: 5s
-  #     retries: 5
-  #     start_period: 10s
-
-  # pull-model:
-  #   image: ${OLLAMA_IMAGE}
-  #   container_name: ${OLLAMA_CONTAINER_NAME}-pull-model
-  #   depends_on:
-  #     ollama:
-  #       condition: service_healthy
-  #   environment:
-  #     - OLLAMA_HOST=http://ollama:11434
-  #   entrypoint: ["ollama", "run", "${OLLAMA_MODEL}"]
-  #   restart: "no"
 
 volumes:
   postgres-data:
