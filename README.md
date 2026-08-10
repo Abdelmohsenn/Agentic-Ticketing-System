@@ -8,6 +8,11 @@ You need [Docker](https://docs.docker.com/get-started/get-docker/) and
 [uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
 Nothing else — you do not need Postgres on your machine.
 
+The project runs on **Python 3.11**, pinned in `.python-version`. You do not
+have to install it — `uv` reads that file and downloads the right interpreter
+for you. If you already have a different Python, it is ignored: uv always
+builds the `.venv` with 3.11, so the whole team runs the same thing.
+
 Run these five commands in the project folder:
 
 ```bash
@@ -25,8 +30,10 @@ What each one does:
 2. **`docker compose up -d`** — starts Postgres (with the pgvector extension)
    and pgAdmin in the background. Docker reads every setting from your `.env`,
    which is why step 1 comes first.
-3. **`uv sync --all-groups`** — installs the project's Python packages, plus
-   the testing tools, into a local `.venv` folder.
+3. **`uv sync --all-groups`** — downloads Python 3.11 if you don't have it,
+   then installs the project's packages plus the testing tools into a local
+   `.venv` folder. Exact versions come from `uv.lock`, which is committed, so
+   everyone ends up with an identical environment.
 4. **`uv run alembic upgrade head`** — creates the tables in the database.
    Run it again any time someone adds a new migration.(so db will always be up to date)
 5. **`uv run pytest`** — runs the tests to confirm it all works. You should see
