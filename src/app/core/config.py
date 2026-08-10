@@ -29,6 +29,11 @@ class Settings:
     embedding_model: str = "intfloat/multilingual-e5-large"
     embedding_dim: int = 1024
 
+    # --- Messenger / Facebook config ---
+    fb_page_access_token: str | None = None
+    fb_verify_token: str | None = None
+    fb_app_secret: str | None = None
+
 
 def load_settings() -> Settings:
     provider = os.getenv("MODEL_PROVIDER", "").strip().lower()
@@ -72,6 +77,10 @@ def load_settings() -> Settings:
     except ValueError:
         raise ValueError("EMBEDDING_DIM must be an integer.")
 
+    fb_page_access_token = os.getenv("FB_PAGE_ACCESS_TOKEN") or os.getenv("fb_page_access_token")
+    fb_verify_token = os.getenv("FB_VERIFY_TOKEN") or os.getenv("fb_verify_token")
+    fb_app_secret = os.getenv("FB_APP_SECRET") or os.getenv("fb_app_secret")
+
     return Settings(
         model_provider=provider,
         model_name=model_name,
@@ -81,6 +90,9 @@ def load_settings() -> Settings:
         database_url=database_url,
         embedding_model=embedding_model,
         embedding_dim=embedding_dim,
+        fb_page_access_token=fb_page_access_token,
+        fb_verify_token=fb_verify_token,
+        fb_app_secret=fb_app_secret,
     )
 
 
