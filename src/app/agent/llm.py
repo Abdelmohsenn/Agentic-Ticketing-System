@@ -4,10 +4,11 @@ llm.py
 Creates and returns the configured chat model.
 """
 
-from .config import settings
+from app.core.config import settings
 
 from langchain_openai import ChatOpenAI
 from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
 
 
 def get_llm():
@@ -29,6 +30,11 @@ def get_llm():
             base_url=settings.ollama_base_url,
         )
 
-    raise ValueError(f"Unsupported provider: {settings.model_provider}")
+    elif settings.model_provider == "groq":
+        return ChatGroq(
+            model=settings.model_name,
+            temperature=settings.model_temperature,
+            api_key=settings.groq_api_key,
+        )
 
-get_llm()
+    raise ValueError(f"Unsupported provider: {settings.model_provider}")
