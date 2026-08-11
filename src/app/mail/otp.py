@@ -1,39 +1,3 @@
-# import resend
-# import random
-# import os
-# from dotenv import load_dotenv
-
-# load_dotenv()
-
-# resend.api_key = os.getenv("RESEND_API_KEY")
-# SENDER_EMAIL = os.getenv("SENDER_EMAIL")  
-
-
-# def generate_otp(length=6):
-#     """Generate a numeric OTP of given length."""
-#     return ''.join(str(random.randint(0, 9)) for _ in range(length))
-
-
-# def send_otp_email(receiver_email):
-#     """Send an OTP to the given email address. Returns the OTP on success, None on failure."""
-#     otp = generate_otp()
-#     subject = "Your OTP Code"
-#     body = f"Your OTP code is: {otp} \n\nThis code will expire in 5 minutes. Do not share it with anyone."
-
-#     try:
-#         resend.Emails.send({
-#             "from": f"Ticketing System <{SENDER_EMAIL}>",
-#             "to": receiver_email,
-#             "subject": subject,
-#             "text": body,
-#         })
-#         print(f"OTP sent successfully to {receiver_email}")
-#         return otp
-#     except Exception as e:
-#         print(f"Failed to send OTP: {e}")
-#         return None
-
-
 import smtplib
 import random
 import os
