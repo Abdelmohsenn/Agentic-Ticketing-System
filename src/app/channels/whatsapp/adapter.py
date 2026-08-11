@@ -10,11 +10,12 @@ from dataclasses import dataclass
 import logging
 
 from app.channels.whatsapp.client import WhatsAppClient
+from app.channels.whatsapp.rag_answer import answer_question
 
 logger = logging.getLogger(__name__)
 
 UNSUPPORTED_MESSAGE_REPLY = "Sorry, I can only understand text messages right now."
-FIXED_REPLY = "Thanks for your message! A member of our team will get back to you soon."
+ERROR_REPLY = "Sorry, something went wrong on our end. Please try again shortly."
 
 # Meta retries webhook deliveries on timeout/non-2xx; this bounded cache
 # keeps us from answering (and re-sending) the same message twice.
@@ -67,6 +68,22 @@ def extract_incoming_messages(payload: dict) -> list[IncomingMessage]:
     return messages
 
 
+def _generate_reply(text: str) -> str:
+    """Produce a chatbot reply for an incoming WhatsApp text message.
+
+    Delegates to the RAG/LLM pipeline in rag_answer.answer_question. This
+    runs inside a FastAPI BackgroundTask (after the webhook has already
+    returned 200 to Meta), so any failure here would otherwise vanish
+    silently -- it's caught and logged, and a generic apology is sent to
+    the user instead of leaving them without a reply.
+    """
+    try:
+        return answer_question(text)
+    except Exception:
+        logger.exception("Failed to generate chatbot reply")
+        return ERROR_REPLY
+
+
 def handle_webhook_payload(payload: dict, client: WhatsAppClient) -> None:
     for message in extract_incoming_messages(payload):
         if not message.wa_id or not message.message_id:
@@ -80,4 +97,5 @@ def handle_webhook_payload(payload: dict, client: WhatsAppClient) -> None:
             client.send_text(message.wa_id, UNSUPPORTED_MESSAGE_REPLY)
             continue
 
-        client.send_text(message.wa_id, FIXED_REPLY)
+        reply = _generate_reply(message.text)
+        client.send_text(message.wa_id, reply)
