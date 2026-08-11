@@ -25,3 +25,14 @@ def build_agent():
     )
 
     return agent
+
+agent = build_agent()
+
+if __name__ == "__main__":
+    while True:
+        user_input = input("You: ").strip()
+        if user_input.lower() in {"exit", "quit"}:
+            break
+
+        response = agent.invoke({"messages": [{"role": "user", "content": user_input}]})
+        print("Agent:", response["messages"][-1].content)

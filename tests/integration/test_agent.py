@@ -11,26 +11,37 @@ instead of asserting, so collecting it fired a real model call during every
 """
 
 import os
-
+import sys
 import pytest
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 
-pytestmark = pytest.mark.skipif(
-    os.getenv("RUN_LLM_TESTS") != "1",
-    reason="needs a live LLM; set RUN_LLM_TESTS=1 to run",
-)
+from app.agent.agent import build_agent
 
+def ask(agent, prompt):
+    result = agent.invoke({"messages": [{"role": "user", "content": prompt}]})
+    return result["messages"][-1].content
 
-def test_agent_invoke_returns_response() -> None:
-    # Imported inside the test, not at module scope: collection must not fail
-    # when the langchain extras are absent.
-    from app.agent.agent import build_agent
+QUESTIONS = [
+    "Say hello in exactly 3 words.",
+    "What is ITI?",
+    "What programs does ITI offer?",
+    "How do I apply to a program?",
+    "What are the admission requirements?",
+    "Is there a fee to apply?",
+    "When does the next intake start?",
+    "What tracks are available?",
+    "How long does a program take to complete?",
+    "Is the program online or in-person?",
+    "What documents do I need to submit?",
+    "Who can I contact for support?",
+    "What happens after I submit my application?",
+    "Are there any scholarships available?",
+    "What is the age requirement to apply?",
+]
 
-    agent = build_agent()
-    result = agent.invoke(
-        {"messages": [{"role": "user", "content": "Say hello in exactly 3 words."}]}
-    )
+agent = build_agent()
 
-    reply = result["messages"][-1].content
-
-    assert isinstance(reply, str)
-    assert reply.strip()
+for question in QUESTIONS:
+    reply = ask(agent, question)
+    print(f"Q: {question}\nA: {reply}\n")

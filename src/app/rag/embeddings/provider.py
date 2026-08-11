@@ -24,7 +24,7 @@ class E5EmbeddingProvider:
         # Loaded on first use, not at import: the weights are hundreds of MB
         # and nothing that merely imports this module should pay for them.
         if self._model is None:
-            self._model = SentenceTransformer(self._model_name)
+            self._model = SentenceTransformer(self._model_name, device="cpu")
         return self._model
 
     def _encode(self, texts: list[str]) -> list[list[float]]:

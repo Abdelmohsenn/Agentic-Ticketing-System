@@ -42,12 +42,22 @@ class Settings(BaseSettings):
     top_k: int = Field(default=3, alias="TOP_K")
 
     # --- LLM ---
-    llm_provider: Literal["openai", "ollama"] = Field(default="ollama", alias="LLM_PROVIDER")
+    llm_provider: Literal["openai", "ollama", "groq"] = Field(default="ollama", alias="LLM_PROVIDER")
     llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
 
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+
+    # Model used for the RAG-gate classifier. Falls back to llm_model when unset
+    # (see Assistant), since a cheaper/faster model is usually fine for a YES/NO gate.
+    rag_gate_model_name: str | None = Field(default=None, alias="RAG_GATE_MODEL_NAME")
+
+    # --- Messenger ---
+    fb_page_access_token: str | None = Field(default=None, alias="FB_PAGE_ACCESS_TOKEN")
+    fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")
+    fb_app_secret: str | None = Field(default=None, alias="FB_APP_SECRET")
 
 
 @lru_cache
