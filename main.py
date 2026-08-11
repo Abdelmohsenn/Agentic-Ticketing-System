@@ -1,4 +1,6 @@
 import asyncio
+import difflib
+import re
 import sys
 from pathlib import Path
 
@@ -7,7 +9,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
 from app.contracts.llm import Message
-from app.core.config import get_settings
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.ingestion.pipeline import ingest_directory
@@ -34,17 +35,60 @@ SECTION_KEYWORDS: dict[str, list[str]] = {
 }
 
 
+FUZZY_TRACK_MATCH_THRESHOLD = 0.82
+
+
+def _normalize(text: str) -> str:
+    """Lowercase and drop everything but letters/digits, so "Cyber Security"
+    and "cybersecurity" compare equal regardless of spacing/punctuation."""
+    return re.sub(r"[^a-z0-9]", "", text.lower())
+
+
+def _fuzzy_track_match(question_norm: str, known_tracks: list[str]) -> str | None:
+    """Slide each normalized track name across the normalized question and
+    keep the best fuzzy match, to tolerate typos an exact substring check
+    would miss (e.g. "cypersecurity" for "Cyber Security")."""
+    best_track: str | None = None
+    best_ratio = FUZZY_TRACK_MATCH_THRESHOLD
+
+    for track in known_tracks:
+        track_norm = _normalize(track)
+        if not track_norm:
+            continue
+        for size in (len(track_norm) - 1, len(track_norm), len(track_norm) + 1):
+            if size <= 0:
+                continue
+            for start in range(max(1, len(question_norm) - size + 1)):
+                candidate = question_norm[start : start + size]
+                ratio = difflib.SequenceMatcher(None, track_norm, candidate).ratio()
+                if ratio > best_ratio:
+                    best_ratio = ratio
+                    best_track = track
+
+    return best_track
+
+
 async def _detect_track_filter(
     retriever: PgVectorRetriever, question: str
 ) -> dict[str, str] | None:
-    """Match a known track name mentioned in the question so retrieval can be scoped to it."""
+    """Match a known track name mentioned in the question so retrieval can be scoped to it.
+
+    Tries an exact (case-insensitive) substring match first; falls back to a
+    fuzzy match to tolerate typos and spacing/punctuation differences
+    ("cybersecurity" vs "Cyber Security") that the exact check misses.
+    """
     question_lower = question.lower()
     known_tracks = await retriever.list_metadata_values("track")
-    matches = [track for track in known_tracks if track.lower() in question_lower]
-    if not matches:
-        return None
-    best_match = max(matches, key=len)
-    return {"track": best_match}
+
+    exact_matches = [track for track in known_tracks if track.lower() in question_lower]
+    if exact_matches:
+        return {"track": max(exact_matches, key=len)}
+
+    fuzzy_match = _fuzzy_track_match(_normalize(question), known_tracks)
+    if fuzzy_match:
+        return {"track": fuzzy_match}
+
+    return None
 
 
 def _detect_section_filter(question: str) -> str | None:
@@ -68,8 +112,13 @@ async def answer_question(question: str) -> str:
         if section:
             filters["section"] = section
 
-        top_k = get_settings().top_k
-        results = await retriever.search(query_vec, top_k=top_k, filters=filters or None)
+        # A single (track, section) pair only ever has 1-2 chunks; a track
+        # with no section match has ~9-10 total, and 32 was previously
+        # returning every chunk in the whole KB when neither matched.
+        top_k = 5 if section else 12
+        results = await retriever.search_hybrid(
+            query_vec, question, top_k=top_k, filters=filters or None
+        )
 
     if not results:
         return "No relevant context found in the knowledge base."

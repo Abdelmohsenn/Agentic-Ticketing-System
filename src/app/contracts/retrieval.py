@@ -18,3 +18,11 @@ class Retriever(Protocol):
         top_k: int = 5,
         filters: dict[str, Any] | None = None,
     ) -> list[SearchResult]: ...
+
+    async def search_hybrid(
+        self,
+        query_embedding: list[float],
+        query_text: str,
+        top_k: int = 5,
+        filters: dict[str, Any] | None = None,
+    ) -> list[SearchResult]: ...
