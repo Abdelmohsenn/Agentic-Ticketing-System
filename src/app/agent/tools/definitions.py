@@ -15,171 +15,142 @@ module.
 from __future__ import annotations
 
 import logging
+from enum import Enum
+from typing import Optional
+
+from langchain_core.tools import StructuredTool
+from pydantic import BaseModel, Field
 
 from app.ticketing import get_zoho_desk_adapter, TicketRequest, ZohoAdapterError
+from app.repositories import tickets as ticket_repo
+from app.core.db import create_engine, create_session_factory
 
 logger = logging.getLogger(__name__)
 
+# Create a module-level session factory for tool use
+_engine = create_engine()
+_session_factory = create_session_factory(_engine)
+
 
 # ----------------------------------------------------------------------
-# Tool schemas — canonical shape (see llm/base.py), passed to LLMClient.generate()
+# Pydantic models for tool input validation
 # ----------------------------------------------------------------------
 
-CREATE_TICKET_TOOL = {
-    "name": "create_ticket",
-    "description": (
-        "Opens a support ticket for a request that requires real action from "
-        "an ITI staff member (e.g. password reset, track change, exam or "
-        "interview postponement, certificate request). Only call this after "
-        "confirming the classification with the user and collecting all "
-        "required fields — do not guess or fabricate any field value."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "contact_name": {
-                "type": "string",
-                "description": "Full name of the applicant.",
-            },
-            "email": {
-                "type": "string",
-                "description": "Applicant's email address.",
-            },
-            "phone": {
-                "type": "string",
-                "description": "Applicant's phone number.",
-            },
-            "subject": {
-                "type": "string",
-                "description": "Short summary of the issue, a few words.",
-            },
-            "description": {
-                "type": "string",
-                "description": "The full issue, in the applicant's own words.",
-            },
-            "program_name": {
-                "type": "string",
-                "description": "Which ITI program this relates to.",
-                "enum": [
-                    "Hackathon",
-                    "Intensive Code Camp",
-                    "Egypt Makes Electronics",
-                    "9-month",
-                    "Mahara Tech",
-                    "Summer Training",
-                    "Egypt Makes Electronics (Undergraduates)",
-                    "Business Department",
-                    "Others",
-                ],
-            },
-            "classification": {
-                "type": "string",
-                "description": "The ticket category, matching ITI's exact classification list.",
-                "enum": [
-                    "Login Issues",
-                    "Duplicate ID",
-                    "Exam Issues",
-                    "تظلمات",
-                    "Hackathon Issues",
-                    "Forget Password",
-                    "Verification Problem",
-                    "Change Track",
-                    "Deleting Track",
-                    "Track Availability",
-                    "Change Specialization",
-                    "Update Data",
-                    "Waiting Education Data",
-                    "Exam Postponement",
-                    "Interview Postponement",
-                    "Certificate Request",
-                    "Submit Issues",
-                    "Result Issues",
-                    "Waiting For Interview Result",
-                    "Unknown Military Status",
-                    "Others",
-                ],
-            },
-            "personal_id": {
-                "type": "string",
-                "description": "Applicant's national/personal ID (14 digits), if provided.",
-            },
-            "channel": {
-                "type": "string",
-                "description": "Source channel of the ticket.",
-                "enum": ["web", "whatsapp", "messenger", "email"],
-                "default": "web",
-            },
-        },
-        "required": [
-            "contact_name",
-            "email",
-            "phone",
-            "subject",
-            "description",
-            "program_name",
-            "classification",
-        ],
-    },
-}
+class ProgramName(str, Enum):
+    HACKATHON = "Hackathon"
+    INTENSIVE_CODE_CAMP = "Intensive Code Camp"
+    EGYPT_MAKES_ELECTRONICS = "Egypt Makes Electronics"
+    NINE_MONTH = "9-month"
+    MAHARA_TECH = "Mahara Tech"
+    SUMMER_TRAINING = "Summer Training"
+    EME_UNDERGRADUATES = "Egypt Makes Electronics (Undergraduates)"
+    BUSINESS_DEPARTMENT = "Business Department"
+    OTHERS = "Others"
 
-GET_TICKET_TOOL = {
-    "name": "get_ticket",
-    "description": (
-        "Retrieves the current status of an existing support ticket by its "
-        "ticket ID. Use this if the user is asking for an update on a ticket "
-        "they already opened and has given you the ticket ID/number."
-    ),
-    "parameters": {
-        "type": "object",
-        "properties": {
-            "ticket_id": {
-                "type": "string",
-                "description": "The Zoho Desk ticket ID to look up.",
-            },
-        },
-        "required": ["ticket_id"],
-    },
-}
 
-TOOLS = [CREATE_TICKET_TOOL, GET_TICKET_TOOL]
+class Classification(str, Enum):
+    LOGIN_ISSUES = "Login Issues"
+    DUPLICATE_ID = "Duplicate ID"
+    EXAM_ISSUES = "Exam Issues"
+    GRIEVANCES = "تظلمات"
+    HACKATHON_ISSUES = "Hackathon Issues"
+    FORGET_PASSWORD = "Forget Password"
+    VERIFICATION_PROBLEM = "Verification Problem"
+    CHANGE_TRACK = "Change Track"
+    DELETING_TRACK = "Deleting Track"
+    TRACK_AVAILABILITY = "Track Availability"
+    CHANGE_SPECIALIZATION = "Change Specialization"
+    UPDATE_DATA = "Update Data"
+    WAITING_EDUCATION_DATA = "Waiting Education Data"
+    EXAM_POSTPONEMENT = "Exam Postponement"
+    INTERVIEW_POSTPONEMENT = "Interview Postponement"
+    CERTIFICATE_REQUEST = "Certificate Request"
+    SUBMIT_ISSUES = "Submit Issues"
+    RESULT_ISSUES = "Result Issues"
+    WAITING_FOR_INTERVIEW_RESULT = "Waiting For Interview Result"
+    UNKNOWN_MILITARY_STATUS = "Unknown Military Status"
+    OTHERS = "Others"
+
+
+class Channel(str, Enum):
+    WEB = "web"
+    WHATSAPP = "whatsapp"
+    MESSENGER = "messenger"
+    EMAIL = "email"
+
+
+class TicketStatus(str, Enum):
+    OPEN = "Open"
+    CLOSED = "Closed"
+    ON_HOLD = "On Hold"
+    ESCALATED = "Escalated"
+
+
+class CreateTicketInput(BaseModel):
+    contact_name: str = Field(description="Full name of the applicant.")
+    email: str = Field(description="Applicant's email address.")
+    phone: str = Field(description="Applicant's phone number.")
+    subject: str = Field(description="Short summary of the issue, a few words.")
+    description: str = Field(description="The full issue, in the applicant's own words.")
+    program_name: ProgramName = Field(description="Which ITI program this relates to.")
+    classification: Classification = Field(description="The ticket category, matching ITI's exact classification list.")
+    personal_id: Optional[str] = Field(default=None, description="Applicant's national/personal ID (14 digits), if provided.")
+    channel: Channel = Field(default=Channel.WEB, description="Source channel of the ticket.")
+
+
+class GetTicketFromZohoInput(BaseModel):
+    ticket_id: str = Field(description="The Zoho Desk ticket ID to look up.")
+
+
+class GetTicketsFromDbInput(BaseModel):
+    national_id: str = Field(description="The user's 14-digit national ID.")
+    status: Optional[TicketStatus] = Field(default=None, description="Optional filter by ticket status.")
+    limit: int = Field(default=10, description="Maximum number of tickets to return (default 10).")
+
+
 
 
 # ----------------------------------------------------------------------
 # Handlers — execute tool calls via the Zoho adapter.
-# Each handler takes the arguments dict the LLM produced and returns a
-# plain dict result that gets sent back to the model as the tool result.
+# Each handler takes validated Pydantic input and returns a string result.
 # ----------------------------------------------------------------------
 
 class ToolExecutionError(Exception):
     """Raised when a tool call fails to execute."""
 
 
-async def handle_create_ticket(arguments: dict, session=None) -> dict:
+async def _create_ticket_impl(
+    contact_name: str,
+    email: str,
+    phone: str,
+    subject: str,
+    description: str,
+    program_name: ProgramName,
+    classification: Classification,
+    personal_id: Optional[str] = None,
+    channel: Channel = Channel.WEB,
+) -> str:
     """
     Creates a ticket in Zoho Desk and saves it to the local database.
-
-    Arguments from the LLM are mapped to a TicketRequest and passed to
-    the Zoho adapter.
-
-    Args:
-        arguments: Tool arguments from the LLM
-        session: Optional AsyncSession for database persistence
     """
     try:
         ticket_request = TicketRequest(
-            contact_name=arguments["contact_name"],
-            email=arguments["email"],
-            phone=arguments["phone"],
-            subject=arguments["subject"],
-            description=arguments["description"],
-            program_name=arguments["program_name"],
-            classification=arguments["classification"],
-            personal_id=arguments.get("personal_id"),
-            channel=arguments.get("channel", "web"),
+            contact_name=contact_name,
+            email=email,
+            phone=phone,
+            subject=subject,
+            description=description,
+            program_name=program_name.value,
+            classification=classification.value,
+            personal_id=personal_id,
+            channel=channel.value,
         )
 
         adapter = get_zoho_desk_adapter()
-        result = await adapter.create_ticket(ticket_request, session=session)
+
+        async with _session_factory() as session:
+            result = await adapter.create_ticket(ticket_request, session=session)
+            await session.commit()
 
         logger.info(
             "Ticket created: %s (subject: %s)",
@@ -187,57 +158,177 @@ async def handle_create_ticket(arguments: dict, session=None) -> dict:
             ticket_request.subject,
         )
 
-        return {
-            "success": True,
-            "ticket_id": result.get("id") or result.get("ticketNumber"),
-            "ticket_number": result.get("ticketNumber"),
-            "status": result.get("status", "Open"),
-            "message": "Ticket created successfully.",
-        }
+        ticket_id = result.get("id") or result.get("ticketNumber")
+        ticket_number = result.get("ticketNumber")
+        status = result.get("status", "Open")
+
+        return f"Ticket created successfully. Ticket ID: {ticket_id}, Ticket Number: {ticket_number}, Status: {status}"
 
     except ZohoAdapterError as e:
         logger.error("Ticket creation failed: %s", e)
-        raise ToolExecutionError(f"Failed to create ticket: {e}") from e
-    except KeyError as e:
-        raise ToolExecutionError(f"Missing required field: {e}") from e
+        return f"Failed to create ticket: {e}"
+    except Exception as e:
+        logger.error("Unexpected error creating ticket: %s", e)
+        return f"Failed to create ticket: {e}"
 
 
-async def handle_get_ticket(arguments: dict, session=None) -> dict:
+async def _get_ticket_from_zoho_impl(ticket_id: str) -> str:
     """
     Retrieves a ticket from Zoho Desk (with local database fallback).
-
-    Args:
-        arguments: Tool arguments from the LLM
-        session: Optional AsyncSession for database fallback
     """
-    ticket_id = arguments.get("ticket_id")
-    if not ticket_id:
-        raise ToolExecutionError("ticket_id is required.")
-
     try:
         adapter = get_zoho_desk_adapter()
-        result = await adapter.get_ticket(ticket_id, session=session)
 
-        return {
-            "success": True,
-            "ticket_id": result.get("id") or result.get("ticket_id"),
-            "ticket_number": result.get("ticketNumber"),
-            "subject": result.get("subject"),
-            "status": result.get("status"),
-            "description": result.get("description") or result.get("content"),
-            "created_time": result.get("createdTime") or result.get("opened_at"),
-            "modified_time": result.get("modifiedTime") or result.get("updated_at"),
-        }
+        async with _session_factory() as session:
+            result = await adapter.get_ticket(ticket_id, session=session)
+
+        tid = result.get("id") or result.get("ticket_id")
+        ticket_number = result.get("ticketNumber")
+        subject = result.get("subject")
+        status = result.get("status")
+        desc = result.get("description") or result.get("content")
+        created = result.get("createdTime") or result.get("opened_at")
+
+        return (
+            f"Ticket found:\n"
+            f"  ID: {tid}\n"
+            f"  Number: {ticket_number}\n"
+            f"  Subject: {subject}\n"
+            f"  Status: {status}\n"
+            f"  Description: {desc}\n"
+            f"  Created: {created}"
+        )
 
     except ZohoAdapterError as e:
         logger.error("Ticket retrieval failed for %s: %s", ticket_id, e)
-        raise ToolExecutionError(f"Failed to retrieve ticket: {e}") from e
+        return f"Failed to retrieve ticket: {e}"
 
 
-# Dispatch table — maps tool name (as the LLM will send it) to its handler.
+async def _get_tickets_from_db_impl(
+    national_id: str,
+    status: Optional[TicketStatus] = None,
+    limit: int = 10,
+) -> str:
+    """
+    Retrieves all tickets for a user from the local database.
+    """
+    try:
+        async with _session_factory() as session:
+            status_value = status.value if status else None
+            tickets = await ticket_repo.list_tickets_for_user(
+                session,
+                national_id,
+                status=status_value,
+                limit=limit,
+            )
+
+        if not tickets:
+            return f"No tickets found for user with national ID {national_id}."
+
+        lines = [f"Found {len(tickets)} ticket(s) for user {national_id}:"]
+        for t in tickets:
+            opened = t.opened_at.isoformat() if t.opened_at else "N/A"
+            lines.append(
+                f"  - [{t.status}] {t.ticket_id}: {t.subject}\n"
+                f"    Category: {t.category}, Program: {t.program_name}\n"
+                f"    Opened: {opened}"
+            )
+
+        return "\n".join(lines)
+
+    except Exception as e:
+        logger.error("Failed to retrieve tickets for user %s: %s", national_id, e)
+        return f"Failed to retrieve user tickets: {e}"
+
+
+# ----------------------------------------------------------------------
+# LangChain Tool definitions — these are the actual tools the agent uses
+# ----------------------------------------------------------------------
+
+create_ticket_tool = StructuredTool.from_function(
+    coroutine=_create_ticket_impl,
+    name="create_ticket",
+    description=(
+        "Opens a support ticket for a request that requires real action from "
+        "an ITI staff member (e.g. password reset, track change, exam or "
+        "interview postponement, certificate request). Only call this after "
+        "confirming the classification with the user and collecting all "
+        "required fields — do not guess or fabricate any field value."
+    ),
+    args_schema=CreateTicketInput,
+)
+
+get_ticket_from_zoho_tool = StructuredTool.from_function(
+    coroutine=_get_ticket_from_zoho_impl,
+    name="get_ticket_from_zoho",
+    description=(
+        "Retrieves the current status of a single ticket from Zoho Desk by its "
+        "ticket ID. Use this when the user provides a specific ticket ID and "
+        "wants the latest status directly from Zoho. Falls back to local "
+        "database if Zoho is unavailable."
+    ),
+    args_schema=GetTicketFromZohoInput,
+)
+
+get_tickets_from_db_tool = StructuredTool.from_function(
+    coroutine=_get_tickets_from_db_impl,
+    name="get_tickets_from_db",
+    description=(
+        "Retrieves tickets from the local database for a user by their "
+        "national ID. Use this when a user wants to see all their tickets, "
+        "check their ticket history, or ask 'what tickets do I have?'. "
+        "This is faster than querying Zoho and works offline. "
+        "Optionally filter by status (e.g., 'Open', 'Closed')."
+    ),
+    args_schema=GetTicketsFromDbInput,
+)
+
+# List of tools for the agent
+tools = [create_ticket_tool, get_ticket_from_zoho_tool, get_tickets_from_db_tool]
+
+
+# ----------------------------------------------------------------------
+# Legacy handlers for backward compatibility with execute_tool_call
+# ----------------------------------------------------------------------
+
+async def handle_create_ticket(arguments: dict, session=None) -> dict:
+    """Legacy handler for create_ticket."""
+    result_str = await _create_ticket_impl(
+        contact_name=arguments["contact_name"],
+        email=arguments["email"],
+        phone=arguments["phone"],
+        subject=arguments["subject"],
+        description=arguments["description"],
+        program_name=ProgramName(arguments["program_name"]),
+        classification=Classification(arguments["classification"]),
+        personal_id=arguments.get("personal_id"),
+        channel=Channel(arguments.get("channel", "web")),
+    )
+    return {"success": "Failed" not in result_str, "message": result_str}
+
+
+async def handle_get_ticket_from_zoho(arguments: dict, session=None) -> dict:
+    """Legacy handler for get_ticket_from_zoho."""
+    result_str = await _get_ticket_from_zoho_impl(arguments["ticket_id"])
+    return {"success": "Failed" not in result_str, "message": result_str}
+
+
+async def handle_get_tickets_from_db(arguments: dict, session=None) -> dict:
+    """Legacy handler for get_tickets_from_db."""
+    status = TicketStatus(arguments["status"]) if arguments.get("status") else None
+    result_str = await _get_tickets_from_db_impl(
+        national_id=arguments["national_id"],
+        status=status,
+        limit=arguments.get("limit", 10),
+    )
+    return {"success": "Failed" not in result_str, "message": result_str}
+
+
+# Dispatch table — maps tool name to its handler (for backward compatibility)
 TOOL_HANDLERS = {
     "create_ticket": handle_create_ticket,
-    "get_ticket": handle_get_ticket,
+    "get_ticket_from_zoho": handle_get_ticket_from_zoho,
+    "get_tickets_from_db": handle_get_tickets_from_db,
 }
 
 
@@ -250,7 +341,7 @@ async def execute_tool_call(name: str, arguments: dict, session=None) -> dict:
     Args:
         name: The tool name to execute
         arguments: The arguments dict from the LLM
-        session: Optional AsyncSession for database operations
+        session: Optional AsyncSession for database operations (ignored, session is managed internally)
     """
     handler = TOOL_HANDLERS.get(name)
     if handler is None:

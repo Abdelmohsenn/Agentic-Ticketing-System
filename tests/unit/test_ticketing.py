@@ -480,34 +480,34 @@ class TestToolHandlers:
             with pytest.raises(ToolExecutionError, match="Missing required field"):
                 await handle_create_ticket(incomplete_request)
 
-    async def test_handle_get_ticket_success(
+    async def test_handle_get_ticket_from_zoho_success(
         self,
         sample_zoho_ticket_response,
     ):
-        """Test get_ticket tool handler success."""
-        from app.agent.tools.definitions import handle_get_ticket
+        """Test get_ticket_from_zoho tool handler success."""
+        from app.agent.tools.definitions import handle_get_ticket_from_zoho
 
         mock_adapter = Mock()
         mock_adapter.get_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
-            result = await handle_get_ticket({"ticket_id": "1234567890"})
+            result = await handle_get_ticket_from_zoho({"ticket_id": "1234567890"})
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
         assert result["subject"] == "Cannot login to portal"
         mock_adapter.get_ticket.assert_called_once_with("1234567890", session=None)
 
-    async def test_handle_get_ticket_missing_id(self):
-        """Test get_ticket tool handler with missing ticket_id."""
-        from app.agent.tools.definitions import handle_get_ticket, ToolExecutionError
+    async def test_handle_get_ticket_from_zoho_missing_id(self):
+        """Test get_ticket_from_zoho tool handler with missing ticket_id."""
+        from app.agent.tools.definitions import handle_get_ticket_from_zoho, ToolExecutionError
 
         with pytest.raises(ToolExecutionError, match="ticket_id is required"):
-            await handle_get_ticket({})
+            await handle_get_ticket_from_zoho({})
 
-    async def test_handle_get_ticket_not_found(self):
-        """Test get_ticket tool handler when ticket not found."""
-        from app.agent.tools.definitions import handle_get_ticket, ToolExecutionError
+    async def test_handle_get_ticket_from_zoho_not_found(self):
+        """Test get_ticket_from_zoho tool handler when ticket not found."""
+        from app.agent.tools.definitions import handle_get_ticket_from_zoho, ToolExecutionError
         from app.ticketing import ZohoAdapterError
 
         mock_adapter = Mock()
@@ -515,7 +515,7 @@ class TestToolHandlers:
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
             with pytest.raises(ToolExecutionError, match="Failed to retrieve ticket"):
-                await handle_get_ticket({"ticket_id": "NONEXISTENT"})
+                await handle_get_ticket_from_zoho({"ticket_id": "NONEXISTENT"})
 
 
 # ----------------------------------------------------------------------
@@ -542,15 +542,15 @@ class TestToolExecution:
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
 
-    async def test_execute_get_ticket(self, sample_zoho_ticket_response):
-        """Test execute_tool_call for get_ticket."""
+    async def test_execute_get_ticket_from_zoho(self, sample_zoho_ticket_response):
+        """Test execute_tool_call for get_ticket_from_zoho."""
         from app.agent.tools.definitions import execute_tool_call
 
         mock_adapter = Mock()
         mock_adapter.get_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
-            result = await execute_tool_call("get_ticket", {"ticket_id": "1234567890"})
+            result = await execute_tool_call("get_ticket_from_zoho", {"ticket_id": "1234567890"})
 
         assert result["success"] is True
 
