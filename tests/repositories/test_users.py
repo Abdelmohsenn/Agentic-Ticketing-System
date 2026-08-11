@@ -72,9 +72,7 @@ async def test_list_users_orders_and_paginates(
     session: AsyncSession, user: UserTable, other_user: UserTable
 ) -> None:
     all_rows = await users.list_users(session)
-    assert [u.user_national_id for u in all_rows] == sorted(
-        [NATIONAL_ID, OTHER_NATIONAL_ID]
-    )
+    assert [u.user_national_id for u in all_rows] == sorted([NATIONAL_ID, OTHER_NATIONAL_ID])
 
     first_page = await users.list_users(session, limit=1)
     assert len(first_page) == 1
@@ -89,9 +87,7 @@ async def test_update_user_patches_only_given_fields(
 ) -> None:
     original_last_name = user.last_name
 
-    updated = await users.update_user(
-        session, user.user_national_id, first_name="Nourhan"
-    )
+    updated = await users.update_user(session, user.user_national_id, first_name="Nourhan")
 
     assert updated.first_name == "Nourhan"
     assert updated.last_name == original_last_name
@@ -118,9 +114,7 @@ async def test_create_user_rejects_duplicate_national_id(
         )
 
 
-async def test_create_user_rejects_duplicate_mobile(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_create_user_rejects_duplicate_mobile(session: AsyncSession, user: UserTable) -> None:
     with pytest.raises(DuplicateUserError):
         await users.create_user(
             session,
@@ -135,15 +129,11 @@ async def test_update_user_rejects_duplicate_mobile(
     session: AsyncSession, user: UserTable, other_user: UserTable
 ) -> None:
     with pytest.raises(DuplicateUserError):
-        await users.update_user(
-            session, other_user.user_national_id, mobile_no=user.mobile_no
-        )
+        await users.update_user(session, other_user.user_national_id, mobile_no=user.mobile_no)
 
 
 @pytest.mark.filterwarnings("ignore::sqlalchemy.exc.SAWarning")
-async def test_session_survives_duplicate_error(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_session_survives_duplicate_error(session: AsyncSession, user: UserTable) -> None:
     """A rejected write must not poison the session.
 
     This is what the savepoint in the repository buys: the caller can catch
@@ -186,7 +176,5 @@ async def test_delete_user_removes_dependent_rows(
     await users.delete_user(session, user.user_national_id)
 
     for table in ("tickets", "chats", "messages", "chat_summaries"):
-        remaining = (
-            await session.execute(text(f"SELECT count(*) FROM {table}"))
-        ).scalar_one()
+        remaining = (await session.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
         assert remaining == 0, f"{table} still has rows after the user was deleted"

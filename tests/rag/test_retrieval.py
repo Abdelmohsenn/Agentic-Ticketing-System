@@ -51,9 +51,7 @@ async def _seed_three(session: AsyncSession, document: Document) -> None:
     await session.flush()
 
 
-async def test_search_orders_by_cosine_distance(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_search_orders_by_cosine_distance(session: AsyncSession, document: Document) -> None:
     await _seed_three(session, document)
 
     results = await PgVectorRetriever(session).search(QUERY, top_k=5)
@@ -74,9 +72,7 @@ async def test_search_scores_are_one_minus_distance(
     assert by_content["orthogonal"] == pytest.approx(0.0, abs=1e-6)
 
 
-async def test_search_respects_top_k(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_search_respects_top_k(session: AsyncSession, document: Document) -> None:
     await _seed_three(session, document)
 
     results = await PgVectorRetriever(session).search(QUERY, top_k=2)
@@ -181,9 +177,7 @@ async def test_filter_restricts_results_to_matching_metadata(
 ) -> None:
     await _seed_mixed(session, document)
 
-    results = await PgVectorRetriever(session).search(
-        QUERY, top_k=10, filters={"track": "Backend"}
-    )
+    results = await PgVectorRetriever(session).search(QUERY, top_k=10, filters={"track": "Backend"})
 
     assert {r.content for r in results} == {"backend certifications", "backend overview"}
 
@@ -196,9 +190,7 @@ async def test_filtering_happens_before_the_limit_is_applied(
     "no relevant context" for a question it has a perfect answer to."""
     await _seed_mixed(session, document)
 
-    results = await PgVectorRetriever(session).search(
-        QUERY, top_k=2, filters={"track": "Backend"}
-    )
+    results = await PgVectorRetriever(session).search(QUERY, top_k=2, filters={"track": "Backend"})
 
     assert len(results) == 2
     assert all(r.metadata["track"] == "Backend" for r in results)
@@ -223,9 +215,7 @@ async def test_chunks_missing_the_filter_key_are_excluded(
     never surface them — even when one holds the actual answer."""
     await _seed_mixed(session, document)
 
-    results = await PgVectorRetriever(session).search(
-        QUERY, top_k=10, filters={"track": "Backend"}
-    )
+    results = await PgVectorRetriever(session).search(QUERY, top_k=10, filters={"track": "Backend"})
 
     assert "unscoped exact match" not in {r.content for r in results}
 
@@ -242,9 +232,7 @@ async def test_filter_matching_nothing_returns_empty(
     assert results == []
 
 
-async def test_empty_filter_dict_is_ignored(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_empty_filter_dict_is_ignored(session: AsyncSession, document: Document) -> None:
     """`filters or None` in main.py means {} arrives as None, but the retriever
     must also treat a literal {} as "no filter" rather than "match nothing"."""
     await _seed_mixed(session, document)
@@ -259,9 +247,7 @@ async def test_empty_filter_dict_is_ignored(
 # ---------------------------------------------------------------------------
 
 
-async def test_min_score_drops_weak_matches(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_min_score_drops_weak_matches(session: AsyncSession, document: Document) -> None:
     await _seed_mixed(session, document)
 
     results = await PgVectorRetriever(session).search(QUERY, top_k=10, min_score=0.5)

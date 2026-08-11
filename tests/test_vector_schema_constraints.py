@@ -48,9 +48,7 @@ async def _count(session: AsyncSession, table: str) -> int:
 
 
 @pytest.mark.parametrize("column", ["source_path", "title", "content_hash"])
-async def test_documents_required_columns_reject_null(
-    session: AsyncSession, column: str
-) -> None:
+async def test_documents_required_columns_reject_null(session: AsyncSession, column: str) -> None:
     row = make_document()
     setattr(row, column, None)
 
@@ -69,9 +67,7 @@ async def test_chunks_required_columns_reject_null(
     assert sqlstate(exc) == NOT_NULL_VIOLATION
 
 
-async def test_chunk_metadata_rejects_null(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_chunk_metadata_rejects_null(session: AsyncSession, document: Document) -> None:
     """Raw SQL, because the ORM cannot express this.
 
     `chunk_metadata` has `default=dict`, so assigning None makes SQLAlchemy
@@ -103,9 +99,7 @@ async def test_chunk_metadata_rejects_null(
 
 
 @pytest.mark.filterwarnings("ignore::sqlalchemy.exc.SAWarning")
-async def test_document_content_hash_is_unique(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_document_content_hash_is_unique(session: AsyncSession, document: Document) -> None:
     """This constraint is what makes ingestion idempotent — without it a
     re-ingest would silently duplicate the whole knowledge base."""
     duplicate = make_document("/kb/copy.docx", title="Copy")
@@ -174,9 +168,7 @@ async def test_deleting_a_document_cascades_to_its_chunks(
     assert await _count(session, "document_chunks") == 2
 
     session.expunge_all()
-    await session.execute(
-        text("DELETE FROM documents WHERE id = :id"), {"id": document.id}
-    )
+    await session.execute(text("DELETE FROM documents WHERE id = :id"), {"id": document.id})
 
     assert await _count(session, "documents") == 0
     assert await _count(session, "document_chunks") == 0
@@ -186,9 +178,7 @@ async def test_deleting_a_chunk_leaves_the_document_intact(
     session: AsyncSession, chunk: DocumentChunk
 ) -> None:
     session.expunge_all()
-    await session.execute(
-        text("DELETE FROM document_chunks WHERE id = :id"), {"id": chunk.id}
-    )
+    await session.execute(text("DELETE FROM document_chunks WHERE id = :id"), {"id": chunk.id})
 
     assert await _count(session, "document_chunks") == 0
     assert await _count(session, "documents") == 1
@@ -215,9 +205,7 @@ async def test_knowledge_base_is_independent_of_ticketing(
 # ---------------------------------------------------------------------------
 
 
-async def test_embedding_rejects_wrong_dimension(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_embedding_rejects_wrong_dimension(session: AsyncSession, document: Document) -> None:
     """A model swap without a migration fails loudly rather than corrupting
     the index.
 
@@ -248,9 +236,7 @@ async def test_database_column_is_fixed_width(session: AsyncSession) -> None:
     assert column_type == f"vector({EMBEDDING_DIM})"
 
 
-async def test_embedding_accepts_exact_dimension(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_embedding_accepts_exact_dimension(session: AsyncSession, document: Document) -> None:
     session.add(make_chunk(document.id, embedding=make_vector(0.3, 0.4)))
     await session.flush()
 

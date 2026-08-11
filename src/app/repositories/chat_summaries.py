@@ -23,9 +23,7 @@ from app.repositories.errors import (
 )
 
 
-async def add_summary(
-    session: AsyncSession, *, national_id: str, content: str
-) -> ChatSummaryTable:
+async def add_summary(session: AsyncSession, *, national_id: str, content: str) -> ChatSummaryTable:
     """Store a new summary for a user.
 
     Raises `UserNotFoundError` if the user does not exist.
@@ -47,15 +45,11 @@ async def add_summary(
     return summary
 
 
-async def get_summary(
-    session: AsyncSession, summary_id: int
-) -> ChatSummaryTable | None:
+async def get_summary(session: AsyncSession, summary_id: int) -> ChatSummaryTable | None:
     return await session.get(ChatSummaryTable, summary_id)
 
 
-async def get_latest_summary(
-    session: AsyncSession, national_id: str
-) -> ChatSummaryTable | None:
+async def get_latest_summary(session: AsyncSession, national_id: str) -> ChatSummaryTable | None:
     stmt = (
         select(ChatSummaryTable)
         .where(ChatSummaryTable.user_national_id == national_id)

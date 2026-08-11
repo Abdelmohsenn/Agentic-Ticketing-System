@@ -16,9 +16,7 @@ async def main() -> int:
         async with container.engine.connect() as conn:
             version = (await conn.execute(text("SELECT version()"))).scalar_one()
             has_vector = (
-                await conn.execute(
-                    text("SELECT 1 FROM pg_extension WHERE extname = 'vector'")
-                )
+                await conn.execute(text("SELECT 1 FROM pg_extension WHERE extname = 'vector'"))
             ).scalar_one_or_none()
 
         print(f"connected: {version}")

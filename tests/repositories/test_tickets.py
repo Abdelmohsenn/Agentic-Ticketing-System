@@ -26,16 +26,12 @@ async def test_save_ticket_inserts(session: AsyncSession, user: UserTable) -> No
     assert saved.opened_at is not None, "server default should populate opened_at"
 
 
-async def test_save_ticket_is_idempotent(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_save_ticket_is_idempotent(session: AsyncSession, user: UserTable) -> None:
     """Replaying the same Zoho ticket must not raise or duplicate."""
     await tickets.save_ticket(session, make_ticket("ZOHO-1"))
     await tickets.save_ticket(session, make_ticket("ZOHO-1"))
 
-    count = (
-        await session.execute(text("SELECT count(*) FROM tickets"))
-    ).scalar_one()
+    count = (await session.execute(text("SELECT count(*) FROM tickets"))).scalar_one()
     assert count == 1
 
 
@@ -60,9 +56,7 @@ async def test_save_ticket_overwrites_zoho_owned_fields(
     assert updated.category == "technical"
 
 
-async def test_resaving_stamps_updated_at(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_resaving_stamps_updated_at(session: AsyncSession, user: UserTable) -> None:
     first = await tickets.save_ticket(session, make_ticket("ZOHO-1"))
     assert first.updated_at is None, "a first insert has not been updated yet"
 
@@ -84,20 +78,14 @@ async def test_save_ticket_honours_supplied_opened_at(
 async def test_save_ticket_rejects_unknown_user(session: AsyncSession) -> None:
     """No stub users: an unresolvable owner is an upstream bug, not a row."""
     with pytest.raises(UserNotFoundError) as exc:
-        await tickets.save_ticket(
-            session, make_ticket("ZOHO-1", national_id=MISSING_NATIONAL_ID)
-        )
+        await tickets.save_ticket(session, make_ticket("ZOHO-1", national_id=MISSING_NATIONAL_ID))
 
     assert exc.value.national_id == MISSING_NATIONAL_ID
 
 
-async def test_session_survives_unknown_user_error(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_session_survives_unknown_user_error(session: AsyncSession, user: UserTable) -> None:
     with pytest.raises(UserNotFoundError):
-        await tickets.save_ticket(
-            session, make_ticket("ZOHO-1", national_id=MISSING_NATIONAL_ID)
-        )
+        await tickets.save_ticket(session, make_ticket("ZOHO-1", national_id=MISSING_NATIONAL_ID))
 
     saved = await tickets.save_ticket(session, make_ticket("ZOHO-2"))
     assert saved.ticket_id == "ZOHO-2"
@@ -116,9 +104,7 @@ async def test_get_ticket_or_raise(session: AsyncSession) -> None:
         await tickets.get_ticket_or_raise(session, "ZOHO-missing")
 
 
-async def test_list_tickets_for_user_newest_first(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_list_tickets_for_user_newest_first(session: AsyncSession, user: UserTable) -> None:
     older = make_ticket("ZOHO-old")
     older.opened_at = datetime(2026, 1, 1, tzinfo=UTC)
     newer = make_ticket("ZOHO-new")

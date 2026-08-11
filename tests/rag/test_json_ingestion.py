@@ -54,9 +54,7 @@ TRACKS_PAYLOAD = {
             "Frontend": {"Track Overview": "Browser-side development."},
         },
         "Data": {
-            "Data Science": {
-                "Program Content": {"module_1": "Python", "module_2": "Statistics"}
-            }
+            "Data Science": {"Program Content": {"module_1": "Python", "module_2": "Statistics"}}
         },
     },
 }
@@ -83,7 +81,10 @@ async def _count(session: AsyncSession, model: type) -> int:
         (["a", "b", "c"], "a; b; c"),
         ({"k1": "v1", "k2": "v2"}, "k1: v1; k2: v2"),
         (42, "42"),
-        ({"sections": ["one", "two"], "meta": {"lang": "ar"}}, "sections: one; two; meta: lang: ar"),
+        (
+            {"sections": ["one", "two"], "meta": {"lang": "ar"}},
+            "sections: one; two; meta: lang: ar",
+        ),
     ],
 )
 def test_format_value_renders_json_shapes(value: object, expected: str) -> None:
@@ -176,7 +177,9 @@ def test_track_chunk_content_states_its_full_position() -> None:
     """Each chunk must stand alone — retrieval returns it without its
     neighbours, so the program/category/track/section have to be in the text."""
     chunks = pipeline.extract_tracks_chunks(TRACKS_PAYLOAD)
-    content = next(c for c, m in chunks if m["track"] == "Backend" and m["section"] == "Track Overview")
+    content = next(
+        c for c, m in chunks if m["track"] == "Backend" and m["section"] == "Track Overview"
+    )
 
     for expected in (
         "Program: 9-Month Professional Training",

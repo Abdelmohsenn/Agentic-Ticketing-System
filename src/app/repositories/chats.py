@@ -21,9 +21,7 @@ from app.repositories.errors import (
 )
 
 
-async def create_chat(
-    session: AsyncSession, *, national_id: str, source: str
-) -> ChatTable:
+async def create_chat(session: AsyncSession, *, national_id: str, source: str) -> ChatTable:
     """Open a new chat. Raises `UserNotFoundError` if the user does not exist."""
     chat = ChatTable(user_national_id=national_id, source=source)
 
@@ -51,9 +49,7 @@ async def get_chat_or_raise(session: AsyncSession, chat_id: int) -> ChatTable:
     return chat
 
 
-async def get_chat_with_messages(
-    session: AsyncSession, chat_id: int
-) -> ChatTable | None:
+async def get_chat_with_messages(session: AsyncSession, chat_id: int) -> ChatTable | None:
     """Load a chat with its messages eagerly.
 
     Use this instead of touching `chat.messages` on a lazily loaded chat —

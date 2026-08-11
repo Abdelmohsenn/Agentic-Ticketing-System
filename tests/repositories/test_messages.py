@@ -25,20 +25,14 @@ async def test_add_message(session: AsyncSession, chat: ChatTable) -> None:
 
 async def test_add_message_rejects_unknown_chat(session: AsyncSession) -> None:
     with pytest.raises(ChatNotFoundError) as exc:
-        await messages.add_message(
-            session, chat_id=MISSING_CHAT_ID, type="user", content="Hello."
-        )
+        await messages.add_message(session, chat_id=MISSING_CHAT_ID, type="user", content="Hello.")
 
     assert exc.value.chat_id == MISSING_CHAT_ID
 
 
-async def test_session_survives_unknown_chat_error(
-    session: AsyncSession, chat: ChatTable
-) -> None:
+async def test_session_survives_unknown_chat_error(session: AsyncSession, chat: ChatTable) -> None:
     with pytest.raises(ChatNotFoundError):
-        await messages.add_message(
-            session, chat_id=MISSING_CHAT_ID, type="user", content="Nope."
-        )
+        await messages.add_message(session, chat_id=MISSING_CHAT_ID, type="user", content="Nope.")
 
     recovered = await messages.add_message(
         session, chat_id=chat.chat_id, type="user", content="Works."
@@ -62,9 +56,7 @@ async def test_add_messages_rejects_unknown_chat(session: AsyncSession) -> None:
         await messages.add_messages(session, MISSING_CHAT_ID, [("user", "Hi")])
 
 
-async def test_list_messages_is_chronological(
-    session: AsyncSession, chat: ChatTable
-) -> None:
+async def test_list_messages_is_chronological(session: AsyncSession, chat: ChatTable) -> None:
     """All three land in one transaction so `now()` is identical; the
     message_id tie-break is what keeps insert order stable."""
     await messages.add_messages(
@@ -76,9 +68,7 @@ async def test_list_messages_is_chronological(
     assert [m.content for m in listed] == ["one", "two", "three"]
 
 
-async def test_list_messages_respects_limit(
-    session: AsyncSession, chat: ChatTable
-) -> None:
+async def test_list_messages_respects_limit(session: AsyncSession, chat: ChatTable) -> None:
     await messages.add_messages(
         session, chat.chat_id, [("user", "one"), ("bot", "two"), ("user", "three")]
     )
@@ -94,12 +84,8 @@ async def test_list_messages_scopes_to_one_chat(
     session.add(other)
     await session.flush()
 
-    await messages.add_message(
-        session, chat_id=chat.chat_id, type="user", content="mine"
-    )
-    await messages.add_message(
-        session, chat_id=other.chat_id, type="user", content="theirs"
-    )
+    await messages.add_message(session, chat_id=chat.chat_id, type="user", content="mine")
+    await messages.add_message(session, chat_id=other.chat_id, type="user", content="theirs")
 
     listed = await messages.list_messages(session, chat.chat_id)
     assert [m.content for m in listed] == ["mine"]
@@ -137,9 +123,7 @@ async def test_get_message(session: AsyncSession, message: MessageTable) -> None
 async def test_delete_message(session: AsyncSession, message: MessageTable) -> None:
     assert await messages.delete_message(session, message.message_id) is True
 
-    remaining = (
-        await session.execute(text("SELECT count(*) FROM messages"))
-    ).scalar_one()
+    remaining = (await session.execute(text("SELECT count(*) FROM messages"))).scalar_one()
     assert remaining == 0
 
 

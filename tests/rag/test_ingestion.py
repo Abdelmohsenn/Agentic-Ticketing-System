@@ -115,9 +115,7 @@ async def test_ingest_file_is_idempotent_on_content(
     assert await pipeline.ingest_file(session, docx_file) == "ingested"
     assert await pipeline.ingest_file(session, docx_file) == "unchanged"
 
-    doc_count = (
-        await session.execute(select(func.count()).select_from(Document))
-    ).scalar_one()
+    doc_count = (await session.execute(select(func.count()).select_from(Document))).scalar_one()
     assert doc_count == 1
 
 
@@ -148,7 +146,5 @@ async def test_different_content_creates_a_second_document(
     assert await pipeline.ingest_file(session, first) == "ingested"
     assert await pipeline.ingest_file(session, second) == "ingested"
 
-    doc_count = (
-        await session.execute(select(func.count()).select_from(Document))
-    ).scalar_one()
+    doc_count = (await session.execute(select(func.count()).select_from(Document))).scalar_one()
     assert doc_count == 2

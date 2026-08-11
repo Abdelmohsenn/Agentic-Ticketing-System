@@ -54,9 +54,7 @@ def test_sections_group_body_under_the_preceding_heading(tmp_path: Path) -> None
 
 
 def test_multiple_paragraphs_join_into_one_section(tmp_path: Path) -> None:
-    path = build_docx(
-        tmp_path / "d.docx", [("h", "H"), ("p", "Line one."), ("p", "Line two.")]
-    )
+    path = build_docx(tmp_path / "d.docx", [("h", "H"), ("p", "Line one."), ("p", "Line two.")])
 
     assert pipeline.extract_docx_sections(path) == [("H", "Line one.\nLine two.")]
 
@@ -141,7 +139,7 @@ def test_chunk_text_repeats_the_heading_so_it_is_embedded(tmp_path: Path) -> Non
     be inside the embedded text, not only in the metadata."""
     path = build_docx(tmp_path / "d.docx", [("h", "Selection Process"), ("p", "Interview.")])
 
-    (content, metadata), = pipeline.chunk_docx_by_header(path)
+    ((content, metadata),) = pipeline.chunk_docx_by_header(path)
 
     assert content == "Selection Process\nInterview."
     assert metadata == {"source_type": "docx_section", "heading": "Selection Process"}

@@ -35,9 +35,7 @@ async def test_document_round_trips(session: AsyncSession, document: Document) -
     assert found.source_path == "/kb/handbook.docx"
 
 
-async def test_chunk_stores_full_width_embedding(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_chunk_stores_full_width_embedding(session: AsyncSession, document: Document) -> None:
     chunk = make_chunk(document.id, embedding=make_vector(0.5, 0.5))
     session.add(chunk)
     await session.flush()
@@ -71,9 +69,7 @@ async def test_chunk_metadata_defaults_to_empty_dict(
     assert chunk.chunk_metadata == {}
 
 
-async def test_document_loads_its_chunks(
-    session: AsyncSession, document: Document
-) -> None:
+async def test_document_loads_its_chunks(session: AsyncSession, document: Document) -> None:
     session.add_all(
         [
             make_chunk(document.id, chunk_index=0, content="first"),
@@ -83,11 +79,7 @@ async def test_document_loads_its_chunks(
     await session.flush()
     session.expunge_all()
 
-    stmt = (
-        select(Document)
-        .where(Document.id == document.id)
-        .options(selectinload(Document.chunks))
-    )
+    stmt = select(Document).where(Document.id == document.id).options(selectinload(Document.chunks))
     loaded = (await session.execute(stmt)).scalar_one()
 
     assert {c.content for c in loaded.chunks} == {"first", "second"}

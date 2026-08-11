@@ -146,7 +146,7 @@ async def test_matching_is_case_insensitive_for_tracks(
 async def test_longest_match_wins_when_track_names_overlap(
     session: AsyncSession, document: Document
 ) -> None:
-    """"Data" is a substring of "Data Science". Picking the shorter one would
+    """ "Data" is a substring of "Data Science". Picking the shorter one would
     scope to the wrong track, so longest-match is load-bearing."""
     await seed_tracks(session, document, ["Data", "Data Science"])
     retriever = PgVectorRetriever(session)

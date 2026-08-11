@@ -24,7 +24,6 @@ sys.path.insert(0, str(REPO_ROOT))
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
-
 from main import _detect_section_filter, _detect_track_filter
 
 
@@ -45,8 +44,7 @@ async def show_retrieval(question: str) -> None:
 
     print(f"\nQuestion: {question}")
     print(
-        f"track_filter={track_filter}  section_filter={section}  "
-        f"top_k={top_k}  hits={len(results)}"
+        f"track_filter={track_filter}  section_filter={section}  top_k={top_k}  hits={len(results)}"
     )
 
     if not results:

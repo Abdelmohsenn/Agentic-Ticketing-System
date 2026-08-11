@@ -46,8 +46,7 @@ async def add_messages(
     """Append several messages in one flush. `items` is a list of
     (type, content) pairs, inserted in the order given."""
     messages = [
-        MessageTable(chat_id=chat_id, type=type_, content=content)
-        for type_, content in items
+        MessageTable(chat_id=chat_id, type=type_, content=content) for type_, content in items
     ]
     try:
         async with session.begin_nested():
@@ -103,9 +102,7 @@ async def list_recent_messages(
 
 
 async def count_messages(session: AsyncSession, chat_id: int) -> int:
-    stmt = select(func.count()).select_from(MessageTable).where(
-        MessageTable.chat_id == chat_id
-    )
+    stmt = select(func.count()).select_from(MessageTable).where(MessageTable.chat_id == chat_id)
     return (await session.execute(stmt)).scalar_one()
 
 

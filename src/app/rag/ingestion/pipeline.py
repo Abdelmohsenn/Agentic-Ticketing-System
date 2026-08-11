@@ -172,9 +172,7 @@ async def _persist_document(
     Idempotent on content: a source whose hash is already stored is skipped, so
     re-running over the same folder costs nothing.
     """
-    existing = await session.scalar(
-        select(Document).where(Document.content_hash == content_hash)
-    )
+    existing = await session.scalar(select(Document).where(Document.content_hash == content_hash))
     if existing is not None:
         return "unchanged"
 
@@ -185,7 +183,9 @@ async def _persist_document(
     session.add(document)
     await session.flush()
 
-    for i, ((content, metadata), embedding) in enumerate(zip(chunk_pairs, embeddings)):
+    # strict=True: if the embedder returns a different number of vectors than we
+    # sent chunks, fail loudly instead of silently dropping the tail.
+    for i, ((content, metadata), embedding) in enumerate(zip(chunk_pairs, embeddings, strict=True)):
         session.add(
             DocumentChunk(
                 document_id=document.id,
@@ -214,9 +214,7 @@ async def ingest_file(session: AsyncSession, path: Path) -> str:
 
     header_chunks = chunk_docx_by_header(path)
     chunk_pairs: list[ChunkPair] = (
-        header_chunks
-        if header_chunks is not None
-        else [(chunk, {}) for chunk in chunk_text(text)]
+        header_chunks if header_chunks is not None else [(chunk, {}) for chunk in chunk_text(text)]
     )
 
     return await _persist_document(session, path, content_hash, chunk_pairs)

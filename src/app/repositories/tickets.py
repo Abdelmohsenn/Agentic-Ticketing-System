@@ -77,9 +77,7 @@ async def save_ticket(session: AsyncSession, ticket: Ticket) -> TicketTable:
             # populate_existing: without it, a ticket already in the identity
             # map from an earlier save in this session would be returned with
             # its stale values instead of what RETURNING just gave us.
-            result = await session.execute(
-                stmt, execution_options={"populate_existing": True}
-            )
+            result = await session.execute(stmt, execution_options={"populate_existing": True})
     except IntegrityError as exc:
         if sqlstate(exc) == FOREIGN_KEY_VIOLATION:
             raise UserNotFoundError(ticket.user_national_id) from exc
@@ -127,9 +125,7 @@ async def list_tickets_by_status(
     return list((await session.execute(stmt)).scalars().all())
 
 
-async def set_ticket_status(
-    session: AsyncSession, ticket_id: str, status: str
-) -> TicketTable:
+async def set_ticket_status(session: AsyncSession, ticket_id: str, status: str) -> TicketTable:
     """Reflect a status change that already happened in Zoho.
 
     This does not push anything to Zoho — it only updates the mirror.

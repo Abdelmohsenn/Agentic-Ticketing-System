@@ -14,9 +14,7 @@ def get_llm():
 
     if settings.llm_provider == "openai":
         if not settings.openai_api_key:
-            raise ValueError(
-                "OPENAI_API_KEY is required when LLM_PROVIDER=openai."
-            )
+            raise ValueError("OPENAI_API_KEY is required when LLM_PROVIDER=openai.")
 
         from langchain_openai import ChatOpenAI
 

@@ -35,25 +35,19 @@ class Settings(BaseSettings):
     # Multilingual model — the knowledge base is largely Arabic.
     # embedding_dim must match the model's output width AND the vector column
     # in migrations; changing it means a migration plus a full re-ingest.
-    embedding_model: str = Field(
-        default="intfloat/multilingual-e5-large", alias="EMBEDDING_MODEL"
-    )
+    embedding_model: str = Field(default="intfloat/multilingual-e5-large", alias="EMBEDDING_MODEL")
     embedding_dim: int = Field(default=1024, alias="EMBEDDING_DIM")
 
     # --- Retrieval ---
     top_k: int = Field(default=3, alias="TOP_K")
 
     # --- LLM ---
-    llm_provider: Literal["openai", "ollama"] = Field(
-        default="ollama", alias="LLM_PROVIDER"
-    )
+    llm_provider: Literal["openai", "ollama"] = Field(default="ollama", alias="LLM_PROVIDER")
     llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
 
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
-    ollama_base_url: str = Field(
-        default="http://localhost:11434", alias="OLLAMA_BASE_URL"
-    )
+    ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
 
 
 @lru_cache

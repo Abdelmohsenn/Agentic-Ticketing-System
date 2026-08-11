@@ -44,12 +44,8 @@ class TicketTable(Base):
     status: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(50))
     program_name: Mapped[str | None] = mapped_column(String(100), default=None)
-    opened_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     user: Mapped["UserTable"] = relationship(back_populates="tickets")
 
@@ -62,9 +58,7 @@ class ChatTable(Base):
         ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
     )
     source: Mapped[str] = mapped_column(String(50))
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped["UserTable"] = relationship(back_populates="chats")
     messages: Mapped[list["MessageTable"]] = relationship(
@@ -81,9 +75,7 @@ class MessageTable(Base):
     )
     type: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text())
-    sent_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     chat: Mapped["ChatTable"] = relationship(back_populates="messages")
 

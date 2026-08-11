@@ -50,9 +50,7 @@ async def _expect_integrity_error(session: AsyncSession, row: object) -> Integri
 
 
 @pytest.mark.parametrize("column", ["first_name", "last_name", "mobile_no"])
-async def test_users_required_columns_reject_null(
-    session: AsyncSession, column: str
-) -> None:
+async def test_users_required_columns_reject_null(session: AsyncSession, column: str) -> None:
     row = make_user()
     setattr(row, column, None)
 
@@ -71,9 +69,7 @@ async def test_users_grad_date_is_optional(session: AsyncSession) -> None:
     assert row.grad_date is None
 
 
-@pytest.mark.parametrize(
-    "column", ["category", "subject", "content", "status", "source"]
-)
+@pytest.mark.parametrize("column", ["category", "subject", "content", "status", "source"])
 async def test_tickets_required_columns_reject_null(
     session: AsyncSession, user: UserTable, column: str
 ) -> None:
@@ -92,9 +88,7 @@ async def test_tickets_required_columns_reject_null(
     assert sqlstate(exc) == NOT_NULL_VIOLATION
 
 
-async def test_tickets_program_name_is_optional(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_tickets_program_name_is_optional(session: AsyncSession, user: UserTable) -> None:
     row = TicketTable(
         ticket_id="ZOHO-no-program",
         user_national_id=user.user_national_id,
@@ -120,9 +114,7 @@ async def test_messages_required_columns_reject_null(
     assert sqlstate(exc) == NOT_NULL_VIOLATION
 
 
-async def test_chats_source_rejects_null(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_chats_source_rejects_null(session: AsyncSession, user: UserTable) -> None:
     row = ChatTable(user_national_id=user.user_national_id, source=None)
 
     exc = await _expect_integrity_error(session, row)
@@ -135,20 +127,14 @@ async def test_chats_source_rejects_null(
 
 
 @pytest.mark.filterwarnings("ignore::sqlalchemy.exc.SAWarning")
-async def test_users_primary_key_is_unique(
-    session: AsyncSession, user: UserTable
-) -> None:
-    duplicate = make_user(
-        user.user_national_id, mobile_no="+201150009999"
-    )
+async def test_users_primary_key_is_unique(session: AsyncSession, user: UserTable) -> None:
+    duplicate = make_user(user.user_national_id, mobile_no="+201150009999")
 
     exc = await _expect_integrity_error(session, duplicate)
     assert sqlstate(exc) == UNIQUE_VIOLATION
 
 
-async def test_users_mobile_no_is_unique(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_users_mobile_no_is_unique(session: AsyncSession, user: UserTable) -> None:
     """Covered by the uq_users_mobile_no constraint added in a1c4e7b93d20."""
     duplicate = make_user("29905052345678", mobile_no=user.mobile_no)
 
@@ -265,9 +251,7 @@ async def test_deleting_a_chat_cascades_to_messages_only(
     await session.flush()
     session.expunge_all()
 
-    await session.execute(
-        text("DELETE FROM chats WHERE chat_id = :cid"), {"cid": chat.chat_id}
-    )
+    await session.execute(text("DELETE FROM chats WHERE chat_id = :cid"), {"cid": chat.chat_id})
 
     assert await _count(session, "messages") == 0
     # Siblings must be untouched.
@@ -280,9 +264,7 @@ async def test_deleting_a_ticket_leaves_the_user_intact(
 ) -> None:
     """Cascade runs parent-to-child only."""
     session.expunge_all()
-    await session.execute(
-        text("DELETE FROM tickets WHERE ticket_id = :tid"), {"tid": "ZOHO-9000"}
-    )
+    await session.execute(text("DELETE FROM tickets WHERE ticket_id = :tid"), {"tid": "ZOHO-9000"})
 
     assert await _count(session, "tickets") == 0
     assert await _count(session, "users") == 1
@@ -326,9 +308,7 @@ async def test_mobile_no_longer_than_15_is_rejected(session: AsyncSession) -> No
 # ---------------------------------------------------------------------------
 
 
-async def test_timestamps_default_to_now(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_timestamps_default_to_now(session: AsyncSession, user: UserTable) -> None:
     ticket = TicketTable(
         ticket_id="ZOHO-defaults",
         user_national_id=user.user_national_id,

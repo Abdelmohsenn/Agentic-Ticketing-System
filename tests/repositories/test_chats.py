@@ -12,9 +12,7 @@ from app.repositories.errors import ChatNotFoundError, UserNotFoundError
 from tests.helpers import MISSING_NATIONAL_ID, NATIONAL_ID
 
 
-async def test_create_chat_assigns_id_and_timestamp(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_create_chat_assigns_id_and_timestamp(session: AsyncSession, user: UserTable) -> None:
     created = await chats.create_chat(session, national_id=NATIONAL_ID, source="web")
 
     assert created.chat_id is not None, "the sequence should populate chat_id"
@@ -24,22 +22,16 @@ async def test_create_chat_assigns_id_and_timestamp(
 
 async def test_create_chat_rejects_unknown_user(session: AsyncSession) -> None:
     with pytest.raises(UserNotFoundError) as exc:
-        await chats.create_chat(
-            session, national_id=MISSING_NATIONAL_ID, source="web"
-        )
+        await chats.create_chat(session, national_id=MISSING_NATIONAL_ID, source="web")
 
     assert exc.value.national_id == MISSING_NATIONAL_ID
 
 
-async def test_session_survives_unknown_user_error(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_session_survives_unknown_user_error(session: AsyncSession, user: UserTable) -> None:
     with pytest.raises(UserNotFoundError):
         await chats.create_chat(session, national_id=MISSING_NATIONAL_ID, source="web")
 
-    recovered = await chats.create_chat(
-        session, national_id=NATIONAL_ID, source="whatsapp"
-    )
+    recovered = await chats.create_chat(session, national_id=NATIONAL_ID, source="whatsapp")
     assert recovered.chat_id is not None
 
 
@@ -58,9 +50,7 @@ async def test_get_chat_or_raise(session: AsyncSession) -> None:
     assert exc.value.chat_id == 999_999
 
 
-async def test_get_chat_with_messages_loads_eagerly(
-    session: AsyncSession, chat: ChatTable
-) -> None:
+async def test_get_chat_with_messages_loads_eagerly(session: AsyncSession, chat: ChatTable) -> None:
     session.add_all(
         [
             MessageTable(chat_id=chat.chat_id, type="user", content="Hi"),
@@ -83,19 +73,14 @@ async def test_get_chat_with_messages_returns_none_when_absent(
     assert await chats.get_chat_with_messages(session, 999_999) is None
 
 
-async def test_list_chats_for_user_newest_first(
-    session: AsyncSession, user: UserTable
-) -> None:
+async def test_list_chats_for_user_newest_first(session: AsyncSession, user: UserTable) -> None:
     first = await chats.create_chat(session, national_id=NATIONAL_ID, source="web")
-    second = await chats.create_chat(
-        session, national_id=NATIONAL_ID, source="whatsapp"
-    )
+    second = await chats.create_chat(session, national_id=NATIONAL_ID, source="whatsapp")
 
     # started_at defaults to now() and both land in one transaction, so the
     # timestamps tie. Force a distinct order to make the assertion meaningful.
     await session.execute(
-        text("UPDATE chats SET started_at = started_at - interval '1 hour' "
-             "WHERE chat_id = :id"),
+        text("UPDATE chats SET started_at = started_at - interval '1 hour' WHERE chat_id = :id"),
         {"id": first.chat_id},
     )
     session.expunge_all()
@@ -118,9 +103,7 @@ async def test_list_chats_excludes_other_users(
     session: AsyncSession, user: UserTable, other_user: UserTable
 ) -> None:
     mine = await chats.create_chat(session, national_id=NATIONAL_ID, source="web")
-    await chats.create_chat(
-        session, national_id=other_user.user_national_id, source="web"
-    )
+    await chats.create_chat(session, national_id=other_user.user_national_id, source="web")
 
     listed = await chats.list_chats_for_user(session, NATIONAL_ID)
     assert [c.chat_id for c in listed] == [mine.chat_id]
@@ -131,8 +114,7 @@ async def test_get_latest_chat(session: AsyncSession, user: UserTable) -> None:
 
     first = await chats.create_chat(session, national_id=NATIONAL_ID, source="web")
     await session.execute(
-        text("UPDATE chats SET started_at = started_at - interval '1 hour' "
-             "WHERE chat_id = :id"),
+        text("UPDATE chats SET started_at = started_at - interval '1 hour' WHERE chat_id = :id"),
         {"id": first.chat_id},
     )
     second = await chats.create_chat(session, national_id=NATIONAL_ID, source="web")
@@ -143,17 +125,13 @@ async def test_get_latest_chat(session: AsyncSession, user: UserTable) -> None:
     assert latest.chat_id == second.chat_id
 
 
-async def test_delete_chat_removes_its_messages(
-    session: AsyncSession, chat: ChatTable
-) -> None:
+async def test_delete_chat_removes_its_messages(session: AsyncSession, chat: ChatTable) -> None:
     session.add(MessageTable(chat_id=chat.chat_id, type="user", content="Hi"))
     await session.flush()
 
     assert await chats.delete_chat(session, chat.chat_id) is True
 
-    remaining = (
-        await session.execute(text("SELECT count(*) FROM messages"))
-    ).scalar_one()
+    remaining = (await session.execute(text("SELECT count(*) FROM messages"))).scalar_one()
     assert remaining == 0
 
 
