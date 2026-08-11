@@ -8,6 +8,7 @@ dependencies = [
     "alembic>=1.18,<1.19",
     "asyncpg>=0.30,<0.31",
     "fastapi>=0.141.1",
+    "httpx>=0.28,<0.29",
     "langchain>=1.2,<1.3",
     "langchain-groq>=1.1.3",
     "langchain-ollama>=1.0,<1.1",

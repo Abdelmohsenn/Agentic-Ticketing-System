@@ -59,6 +59,14 @@ class Settings(BaseSettings):
     fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")
     fb_app_secret: str | None = Field(default=None, alias="FB_APP_SECRET")
 
+    # --- Zoho Desk ---
+    zoho_client_id: str | None = Field(default=None, alias="ZOHO_CLIENT_ID")
+    zoho_client_secret: str | None = Field(default=None, alias="ZOHO_CLIENT_SECRET")
+    zoho_refresh_token: str | None = Field(default=None, alias="ZOHO_REFRESH_TOKEN")
+    zoho_org_id: str | None = Field(default=None, alias="ZOHO_ORG_ID")
+    zoho_department_id: str | None = Field(default=None, alias="ZOHO_DEPARTMENT_ID")
+    zoho_dc: str = Field(default="com", alias="ZOHO_DC")
+
 
 @lru_cache
 def get_settings() -> Settings:
