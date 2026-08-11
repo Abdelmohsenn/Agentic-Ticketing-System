@@ -22,12 +22,27 @@ KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 # question), so section routing is done by keyword lookup instead of vector
 # ranking. Keys are section names as stored in chunk_metadata["section"].
 SECTION_KEYWORDS: dict[str, list[str]] = {
-    "Certifications": ["deliverable", "certificat", "kpi"],
+    "Certifications": [
+        "deliverable",
+        "deliverables",
+        "certificate",
+        "certificates",
+        "certification",
+        "certifications",
+        "kpi",
+        "kpis",
+    ],
     "Program Content": ["curriculum", "syllabus", "course", "subject"],
     "Job Profiles": ["job profile", "job title", "career", "role after", "work as"],
-    "Where Graduates Work": ["where graduates work", "employer", "hire", "companies"],
+    "Where Graduates Work": [
+        "where graduates work",
+        "employer",
+        "employers",
+        "hire",
+        "companies",
+    ],
     "Selection Process": ["selection process", "interview", "exam", "admission"],
-    "Who May Apply": ["eligib", "who may apply", "major", "minimum grade"],
+    "Who May Apply": ["eligible", "eligibility", "who may apply", "major", "minimum grade"],
     "Program Details": ["duration", "total hours", "delivery mode", "how long"],
     "Prerequisite Resources": ["prerequisite"],
     "Application Information": ["how to apply", "application deadline", "application portal"],
@@ -36,6 +51,17 @@ SECTION_KEYWORDS: dict[str, list[str]] = {
 
 
 FUZZY_TRACK_MATCH_THRESHOLD = 0.82
+
+
+def _contains_word(term: str, text_lower: str) -> bool:
+    """True if `term` appears in `text_lower` on a whole-word/phrase boundary.
+
+    Plain substring containment lets short or common terms match inside
+    unrelated words ("exam" inside "example", "AI" inside "email"). `\\b`
+    boundaries fix that while still matching multi-word phrases like
+    "how long" as a unit.
+    """
+    return re.search(rf"\b{re.escape(term.lower())}\b", text_lower) is not None
 
 
 def _normalize(text: str) -> str:
@@ -80,7 +106,7 @@ async def _detect_track_filter(
     question_lower = question.lower()
     known_tracks = await retriever.list_metadata_values("track")
 
-    exact_matches = [track for track in known_tracks if track.lower() in question_lower]
+    exact_matches = [track for track in known_tracks if _contains_word(track, question_lower)]
     if exact_matches:
         return {"track": max(exact_matches, key=len)}
 
@@ -92,12 +118,30 @@ async def _detect_track_filter(
 
 
 def _detect_section_filter(question: str) -> str | None:
-    """Match question phrasing against a fixed keyword->section map."""
+    """Match question phrasing against a fixed keyword->section map.
+
+    A question can match keywords from more than one section (e.g. "How long
+    is the interview?" contains both "how long" and "interview"). Rather than
+    taking whichever section happens to be declared first in the table, score
+    each match by specificity — word count first, then character length — and
+    keep the most specific one. A multi-word phrase like "how long" is a more
+    specific signal than a single generic word like "interview", regardless
+    of dict order.
+    """
     question_lower = question.lower()
+    best_section: str | None = None
+    best_score: tuple[int, int] | None = None
+
     for section, keywords in SECTION_KEYWORDS.items():
-        if any(keyword in question_lower for keyword in keywords):
-            return section
-    return None
+        for keyword in keywords:
+            if not _contains_word(keyword, question_lower):
+                continue
+            score = (keyword.count(" ") + 1, len(keyword))
+            if best_score is None or score > best_score:
+                best_score = score
+                best_section = section
+
+    return best_section
 
 
 async def answer_question(question: str) -> str:

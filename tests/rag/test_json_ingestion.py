@@ -2,9 +2,7 @@
 
 Written adversarially: assertions come from what ingestion *should* guarantee —
 every source file either lands completely or fails loudly, and the metadata it
-produces must match what retrieval filters on. Several tests below document
-behaviour that is wrong; they are named after the defect and assert what the
-code currently does so the suite stays green while the problem stays visible.
+produces must match what retrieval filters on.
 """
 
 from __future__ import annotations
@@ -96,13 +94,14 @@ def test_format_value_preserves_arabic_unchanged() -> None:
     assert pipeline._format_value(["يوليو", "أغسطس"]) == "يوليو; أغسطس"
 
 
-def test_null_json_values_leak_the_literal_string_none() -> None:
-    """DEFECT: a null in the source becomes the text "None" inside an embedded
-    chunk. It is meaningless to the model and pollutes the vector. A null
-    should be skipped or rendered as an empty string."""
-    assert pipeline._format_value(None) == "None"
-    assert pipeline._format_value({"deadline": None}) == "deadline: None"
-    assert pipeline._format_value(["a", None]) == "a; None"
+def test_null_json_values_render_as_nothing() -> None:
+    """A null carries no information for the model and would otherwise
+    become the meaningless literal text "None" inside an embedded chunk,
+    polluting the vector. It renders as nothing — and is dropped entirely
+    from lists/dicts rather than left as an empty placeholder entry."""
+    assert pipeline._format_value(None) == ""
+    assert pipeline._format_value({"deadline": None}) == ""
+    assert pipeline._format_value(["a", None]) == "a"
 
 
 def test_empty_containers_render_as_empty_string() -> None:
@@ -142,15 +141,17 @@ def test_extract_qa_chunks_tolerates_missing_optional_fields() -> None:
     assert metadata["qa_id"] is None
 
 
-def test_one_malformed_record_aborts_the_entire_file() -> None:
-    """DEFECT: `question`/`answer` are read with [] rather than .get(), so a
-    single bad record raises and no record from that file is ingested — not
-    even the valid ones before it. A skip-and-warn would be safer for a KB
-    maintained by non-engineers."""
-    records = [QA_PAYLOAD[0], {"id": "q99", "question": "no answer field"}]
+def test_one_malformed_record_is_skipped_not_fatal() -> None:
+    """`question`/`answer` are read with .get(), so a malformed record is
+    skipped (with a warning) instead of raising and aborting ingestion of the
+    whole file — the valid records around it are still ingested. Safer for a
+    KB maintained by non-engineers."""
+    records = [QA_PAYLOAD[0], {"id": "q99", "question": "no answer field"}, QA_PAYLOAD[1]]
 
-    with pytest.raises(KeyError, match="answer"):
-        pipeline.extract_qa_chunks(records)
+    chunks = pipeline.extract_qa_chunks(records)
+
+    assert len(chunks) == 2
+    assert {metadata["qa_id"] for _, metadata in chunks} == {"q1", "q2"}
 
 
 def test_unpublished_records_are_ingested_like_any_other() -> None:
@@ -221,14 +222,19 @@ def test_missing_program_key_yields_empty_program_rather_than_raising() -> None:
     assert content.startswith("Program: \n")
 
 
-def test_a_string_where_a_section_dict_belongs_aborts_the_file() -> None:
-    """DEFECT: the nesting depth is assumed, never validated. A hand-edited
-    Tracks file that flattens one level raises AttributeError from deep inside
-    the loop, with no indication of which track was malformed."""
-    payload = {"Program": "P", "Scope": {"Software": {"Backend": "not a dict"}}}
+def test_a_string_where_a_section_dict_belongs_is_skipped_not_fatal() -> None:
+    """Nesting depth is validated: a hand-edited Tracks file that flattens
+    one level skips only the malformed track (with a warning naming it)
+    instead of raising deep inside the loop and losing every other track."""
+    payload = {
+        "Program": "P",
+        "Scope": {"Software": {"Backend": "not a dict", "Frontend": {"Track Overview": "ok"}}},
+    }
 
-    with pytest.raises(AttributeError):
-        pipeline.extract_tracks_chunks(payload)
+    chunks = pipeline.extract_tracks_chunks(payload)
+
+    assert len(chunks) == 1
+    assert chunks[0][1]["track"] == "Frontend"
 
 
 def test_empty_scope_produces_no_chunks() -> None:
@@ -365,29 +371,29 @@ async def test_reformatting_a_file_forces_a_full_re_ingest(
     assert await _count(session, Document) == 2
 
 
-async def test_two_paths_with_identical_bytes_silently_skip_the_second(
+async def test_two_paths_with_identical_bytes_are_both_ingested(
     session: AsyncSession, tmp_path: Path, fake_embedder: FakeEmbedder
 ) -> None:
-    """DEFECT: identity is the content hash alone, so a file copied under a new
-    name is reported "unchanged" and its path never recorded. Rename a KB
-    source and it vanishes from the index while the ingest log looks healthy."""
+    """Identity is (content hash, source path), not the hash alone, so a file
+    copied or renamed under a new path is ingested under its own path rather
+    than being silently reported "unchanged" and dropped from the index."""
     await pipeline.ingest_json_file(session, write_json(tmp_path / "original.json", QA_PAYLOAD))
 
     copy = write_json(tmp_path / "renamed.json", QA_PAYLOAD)
-    assert await pipeline.ingest_json_file(session, copy) == "unchanged"
+    assert await pipeline.ingest_json_file(session, copy) == "ingested"
 
-    doc = (await session.execute(select(Document))).scalar_one()
-    assert doc.source_path.endswith("original.json")
+    paths = {doc.source_path for doc in (await session.execute(select(Document))).scalars().all()}
+    assert paths == {str(tmp_path / "original.json"), str(copy)}
 
 
-async def test_empty_json_file_creates_a_phantom_document(
+async def test_empty_json_file_is_skipped_not_ingested(
     session: AsyncSession, tmp_path: Path, fake_embedder: FakeEmbedder
 ) -> None:
-    """DEFECT: an empty source is reported "ingested" and gets a documents row
-    with zero chunks. It contributes nothing to retrieval but occupies its
-    content hash, so a later file that is genuinely empty-equivalent is skipped."""
+    """An empty source has nothing to embed, so it must not create a
+    documents row with zero chunks — that would occupy its content hash while
+    contributing nothing to retrieval, and block a later genuinely-empty file."""
     path = write_json(tmp_path / "empty.json", [])
 
-    assert await pipeline.ingest_json_file(session, path) == "ingested"
-    assert await _count(session, Document) == 1
+    assert await pipeline.ingest_json_file(session, path) == "skipped"
+    assert await _count(session, Document) == 0
     assert await _count(session, DocumentChunk) == 0
