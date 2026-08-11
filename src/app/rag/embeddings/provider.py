@@ -2,7 +2,7 @@ from functools import lru_cache
 
 from sentence_transformers import SentenceTransformer
 
-from app.core.config import get_settings
+from app.core.config import load_settings
 
 
 class E5EmbeddingProvider:
@@ -26,4 +26,4 @@ class E5EmbeddingProvider:
 
 @lru_cache
 def get_embedding_provider() -> E5EmbeddingProvider:
-    return E5EmbeddingProvider(get_settings().embedding_model)
+    return E5EmbeddingProvider(load_settings().embedding_model)

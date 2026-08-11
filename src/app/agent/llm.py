@@ -1,27 +1,34 @@
-import httpx
+"""
+llm.py
 
-from app.contracts.llm import LLMClient, Message
-from app.core.config import get_settings
+Creates and returns the configured chat model.
+"""
+
+from .config import settings
+
+from langchain_openai import ChatOpenAI
+from langchain_ollama import ChatOllama
 
 
-class OllamaLLMClient(LLMClient):
-    def __init__(self, model: str, base_url: str):
-        self._model = model
-        self._client = httpx.Client(base_url=base_url, timeout=120.0)
+def get_llm():
+    """
+    Returns the configured chat model based on MODEL_PROVIDER.
+    """
 
-    def chat(self, messages: list[Message]) -> str:
-        response = self._client.post(
-            "/api/chat",
-            json={
-                "model": self._model,
-                "messages": [{"role": m.role, "content": m.content} for m in messages],
-                "stream": False,
-            },
+    if settings.model_provider == "openai":
+        return ChatOpenAI(
+            model=settings.model_name,
+            temperature=settings.model_temperature,
+            api_key=settings.openai_api_key,
         )
-        response.raise_for_status()
-        return response.json()["message"]["content"]
 
+    elif settings.model_provider == "ollama":
+        return ChatOllama(
+            model=settings.model_name,
+            temperature=settings.model_temperature,
+            base_url=settings.ollama_base_url,
+        )
 
-def get_llm_client() -> OllamaLLMClient:
-    settings = get_settings()
-    return OllamaLLMClient(model=settings.llm_model, base_url=settings.llm_base_url)
+    raise ValueError(f"Unsupported provider: {settings.model_provider}")
+
+get_llm()

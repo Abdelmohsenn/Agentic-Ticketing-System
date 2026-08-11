@@ -3,7 +3,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from app.agent.llm import get_llm_client
+from app.agent.llm import get_llm
+from app.agent.prompts.system import SYSTEM_PROMPT
 from app.contracts.llm import Message
 from app.core.db import get_session
 from app.rag.embeddings.provider import get_embedding_provider
@@ -11,14 +12,6 @@ from app.rag.ingestion.pipeline import ingest_directory
 from app.rag.retrieval.pgvector import PgVectorRetriever
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
-
-SYSTEM_PROMPT = (
-    "You are a support assistant for ITI's scholarship program. "
-    "Answer ONLY using the context provided below. "
-    "If the context doesn't contain the answer, say you don't know and that "
-    "the question should be escalated to a human. Respond in the same "
-    "language as the question."
-)
 
 
 def answer_question(question: str) -> str:
@@ -40,7 +33,8 @@ def answer_question(question: str) -> str:
         Message(role="system", content=f"{SYSTEM_PROMPT}\n\nContext:\n{context}"),
         Message(role="user", content=question),
     ]
-    return get_llm_client().chat(messages)
+    response = get_llm().invoke([(m.role, m.content) for m in messages])
+    return response.content
 
 
 def main() -> None:
