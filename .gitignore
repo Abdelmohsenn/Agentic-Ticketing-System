@@ -52,3 +52,13 @@ scripts/smoke_test.py
 Thumbs.db
 
 explanation.md
+pr.md
+
+# Claude Code context (local only)
+CLAUDE.md
+CLAUDE.local.md
+tests/CLAUDE.md
+migrations/CLAUDE.md
+src/app/rag/CLAUDE.md
+src/app/repositories/CLAUDE.md
+.claude/
