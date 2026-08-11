@@ -1,34 +1,44 @@
+"""Creates and returns the configured chat model.
+
+Provider requirements are validated here rather than in `Settings`, so loading
+configuration never fails for a subsystem you are not using — the database
+tests run with no LLM configured at all.
 """
-llm.py
 
-Creates and returns the configured chat model.
-"""
-
-from .config import settings
-
+from app.core.config import get_settings
 from langchain_openai import ChatOpenAI
 from langchain_ollama import ChatOllama
+from langchain_groq import ChatGroq
 
 
-def get_llm():
+def get_llm(model_name: str | None = None):
     """
-    Returns the configured chat model based on MODEL_PROVIDER.
+    Returns a chat model on the configured LLM_PROVIDER.
+    Defaults to LLM_MODEL; pass model_name to use a different model on the
+    same provider (e.g. for the intent classifier).
     """
+    settings = get_settings()
+    model_name = model_name or settings.llm_model
 
-    if settings.model_provider == "openai":
+    if settings.llm_provider == "openai":
         return ChatOpenAI(
-            model=settings.model_name,
-            temperature=settings.model_temperature,
+            model=model_name,
+            temperature=settings.llm_temperature,
             api_key=settings.openai_api_key,
         )
 
-    elif settings.model_provider == "ollama":
+    if settings.llm_provider == "ollama":
         return ChatOllama(
-            model=settings.model_name,
-            temperature=settings.model_temperature,
+            model=model_name,
+            temperature=settings.llm_temperature,
             base_url=settings.ollama_base_url,
         )
 
-    raise ValueError(f"Unsupported provider: {settings.model_provider}")
+    if settings.llm_provider == "groq":
+        return ChatGroq(
+            model=model_name,
+            temperature=settings.llm_temperature,
+            api_key=settings.groq_api_key,
+        )
 
-get_llm()
+    raise ValueError(f"Unsupported provider: {settings.llm_provider}")

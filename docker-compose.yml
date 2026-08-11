@@ -1,16 +1,55 @@
+# Local development database.
+#
+# Every value comes from .env — there are no inline defaults here on purpose,
+# so .env.example stays the single place where the defaults are written down.
+# Copy it before your first `docker compose up`:
+#
+#     cp .env.example .env
+#
+# The host port is 5433 rather than 5432 so this does not collide with a
+# Postgres already installed on the machine.
 services:
   postgres:
-    image: ankane/pgvector:latest
-    container_name: support_platform_db
+    # Must be a pgvector image — the plain "postgres" image lacks the extension.
+    image: ${POSTGRES_IMAGE}
+    container_name: ${POSTGRES_CONTAINER_NAME}
     restart: unless-stopped
-    environment:
-      POSTGRES_DB: ${POSTGRES_DB:-support_platform}
-      POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-changeme}
     ports:
-      - "${POSTGRES_PORT:-5433}:5432"
+      - "${POSTGRES_PORT}:5432"
+    environment:
+      - POSTGRES_USER=${POSTGRES_USER}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
+      - POSTGRES_DB=${POSTGRES_DB}
     volumes:
-      - pgdata:/var/lib/postgresql/data
+      - postgres-data:/var/lib/postgresql/data
+      # Runs once, on first start only, to enable the vector extension.
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init_db.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  # Web UI for browsing the database. Optional — start only the database with
+  # `docker compose up -d postgres` if you just need the tests to run.
+  pgadmin:
+    image: ${PGADMIN_IMAGE}
+    container_name: ${PGADMIN_CONTAINER_NAME}
+    restart: unless-stopped
+    ports:
+      - "${PGADMIN_PORT}:80"
+    environment:
+      - PGADMIN_DEFAULT_EMAIL=${PGADMIN_DEFAULT_EMAIL}
+      - PGADMIN_DEFAULT_PASSWORD=${PGADMIN_DEFAULT_PASSWORD}
+      # Skips the extra "set a master password" prompt on every login.
+      - PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED=False
+    volumes:
+      - pgadmin-data:/var/lib/pgadmin
+    depends_on:
+      postgres:
+        condition: service_healthy
 
 volumes:
-  pgdata:
+  postgres-data:
+  pgadmin-data:

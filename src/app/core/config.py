@@ -1,88 +1,65 @@
+"""Application configuration.
+
+The single place that reads environment variables. Everything else takes a
+`Settings` instance or calls `get_settings()`.
+
+Loading is deliberately total: every field outside DATABASE_URL has a default,
+so importing this module never raises. Requirements that only matter to one
+subsystem — an OpenAI key, for instance — are checked where that subsystem is
+built, not here. That keeps the database tests runnable without any LLM
+configuration at all.
 """
-config.py
 
-Loads and validates application configuration from .env.
-This should be the ONLY place that reads environment variables.
-"""
+from functools import lru_cache
+from typing import Literal
 
-from dataclasses import dataclass
-import os
-
-from dotenv import find_dotenv, load_dotenv
-
-# Load variables from .env in the repo root or a parent directory.
-load_dotenv(find_dotenv(usecwd=True))
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
-@dataclass(frozen=True)
-class Settings:
-    # --- LLM config (unchanged — llm.py depends on these exact names) ---
-    model_provider: str
-    model_name: str
-    model_temperature: float
-
-    openai_api_key: str | None = None
-    ollama_base_url: str | None = None
-
-    # --- Database / embeddings config ---
-    database_url: str = ""
-    embedding_model: str = "intfloat/multilingual-e5-large"
-    embedding_dim: int = 1024
-
-
-def load_settings() -> Settings:
-    provider = os.getenv("MODEL_PROVIDER", "").strip().lower()
-
-    if provider not in {"openai", "ollama"}:
-        raise ValueError(
-            "MODEL_PROVIDER must be either 'openai' or 'ollama'."
-        )
-
-    model_name = os.getenv("MODEL_NAME")
-    if not model_name:
-        raise ValueError("MODEL_NAME is required.")
-
-    try:
-        temperature = float(os.getenv("MODEL_TEMPERATURE", "0.2"))
-    except ValueError:
-        raise ValueError("MODEL_TEMPERATURE must be a float.")
-
-    openai_key = os.getenv("OPENAI_API_KEY")
-    ollama_url = os.getenv("OLLAMA_BASE_URL")
-
-    if provider == "openai" and not openai_key:
-        raise ValueError(
-            "OPENAI_API_KEY is required when MODEL_PROVIDER=openai."
-        )
-
-    if provider == "ollama" and not ollama_url:
-        raise ValueError(
-            "OLLAMA_BASE_URL is required when MODEL_PROVIDER=ollama."
-        )
-
-    # --- Database / embeddings ---
-    database_url = os.getenv("DATABASE_URL")
-    if not database_url:
-        raise ValueError("DATABASE_URL is required.")
-
-    embedding_model = os.getenv("EMBEDDING_MODEL", "intfloat/multilingual-e5-large")
-
-    try:
-        embedding_dim = int(os.getenv("EMBEDDING_DIM", "1024"))
-    except ValueError:
-        raise ValueError("EMBEDDING_DIM must be an integer.")
-
-    return Settings(
-        model_provider=provider,
-        model_name=model_name,
-        model_temperature=temperature,
-        openai_api_key=openai_key,
-        ollama_base_url=ollama_url,
-        database_url=database_url,
-        embedding_model=embedding_model,
-        embedding_dim=embedding_dim,
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_file=".env",
+        env_file_encoding="utf-8",
+        extra="ignore",
     )
 
+    # --- Database ---
+    database_url: str = Field(alias="DATABASE_URL")
 
-# Singleton used throughout the project
-settings = load_settings()
+    db_echo: bool = Field(default=False, alias="DB_ECHO")
+    db_pool_size: int = Field(default=5, alias="DB_POOL_SIZE")
+    db_max_overflow: int = Field(default=10, alias="DB_MAX_OVERFLOW")
+
+    # --- Embeddings ---
+    # Multilingual model — the knowledge base is largely Arabic.
+    # embedding_dim must match the model's output width AND the vector column
+    # in migrations; changing it means a migration plus a full re-ingest.
+    embedding_model: str = Field(default="intfloat/multilingual-e5-large", alias="EMBEDDING_MODEL")
+    embedding_dim: int = Field(default=1024, alias="EMBEDDING_DIM")
+
+    # --- Retrieval ---
+    top_k: int = Field(default=3, alias="TOP_K")
+
+    # --- LLM ---
+    llm_provider: Literal["openai", "ollama", "groq"] = Field(default="ollama", alias="LLM_PROVIDER")
+    llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
+    llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
+
+    openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
+    ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
+    groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+
+    # Model used for the RAG-gate classifier. Falls back to llm_model when unset
+    # (see Assistant), since a cheaper/faster model is usually fine for a YES/NO gate.
+    rag_gate_model_name: str | None = Field(default=None, alias="RAG_GATE_MODEL_NAME")
+
+    # --- Messenger ---
+    fb_page_access_token: str | None = Field(default=None, alias="FB_PAGE_ACCESS_TOKEN")
+    fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")
+    fb_app_secret: str | None = Field(default=None, alias="FB_APP_SECRET")
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings()

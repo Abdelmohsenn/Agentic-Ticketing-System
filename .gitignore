@@ -1,34 +1,64 @@
-# Virtual environments
-.venv/
-venv/
-env/
-
-# Environment variables
+# Environment / secrets
 .env
 .env.*
 !.env.example
 
-# Python bytecode/cache
+# Python virtualenvs
+.venv/
+venv/
+env/
+
+# Python bytecode / caches
 __pycache__/
-*.pyc
-*.pyo
+*.py[cod]
+*$py.class
+*.so
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
+.tox/
+.nox/
+.cache/
 
-# Distribution/packaging
-*.egg-info/
-dist/
+# Build / packaging
 build/
+dist/
+*.egg-info/
+*.egg
+.wheels/
+pip-wheel-metadata/
 
-# IDE/editor
+# Local runtime / Docker data
+ollama-data/
+*.log
+*.sqlite3
+
+# Model / embedding caches
+.cache/huggingface/
+models/
+
+scripts/smoke_test.py
+
+# Editors / OS
 .vscode/
 .idea/
-
-# OS
+*.swp
+*.swo
+*~
 .DS_Store
+Thumbs.db
 
-# Logs
-*.log
+explanation.md
+pr.md
 
-# pytest/coverage
-.pytest_cache/
-.coverage
-htmlcov/
+# Claude Code context (local only)
+CLAUDE.md
+CLAUDE.local.md
+tests/CLAUDE.md
+migrations/CLAUDE.md
+src/app/rag/CLAUDE.md
+src/app/repositories/CLAUDE.md
+.claude/

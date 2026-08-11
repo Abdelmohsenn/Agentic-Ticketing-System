@@ -1,28 +1,52 @@
-from collections.abc import Iterator
-from contextlib import contextmanager
+"""Async SQLAlchemy engine and session.
 
-from sqlalchemy import create_engine
-from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
+One Postgres holds everything: the ticketing tables (`app.models`) and the
+knowledge base with its pgvector index (`app.rag.models`). Both inherit from
+the `Base` here, so Alembic sees one metadata object and one migration chain.
+"""
 
-from app.core.config import load_settings
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from sqlalchemy.ext.asyncio import (
+    AsyncEngine,
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
+from sqlalchemy.orm import DeclarativeBase
+
+from app.core.config import Settings, get_settings
 
 
 class Base(DeclarativeBase):
-    pass
+    """Declarative base for every table in the project."""
 
 
-engine = create_engine(load_settings().database_url, pool_pre_ping=True)
-SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)
+def create_engine(settings: Settings | None = None) -> AsyncEngine:
+    settings = settings or get_settings()
+    return create_async_engine(
+        settings.database_url,
+        echo=settings.db_echo,
+        pool_size=settings.db_pool_size,
+        max_overflow=settings.db_max_overflow,
+        pool_pre_ping=True,
+    )
 
 
-@contextmanager
-def get_session() -> Iterator[Session]:
-    session = SessionLocal()
-    try:
-        yield session
-        session.commit()
-    except Exception:
-        session.rollback()
-        raise
-    finally:
-        session.close()
+def create_session_factory(engine: AsyncEngine) -> async_sessionmaker[AsyncSession]:
+    return async_sessionmaker(engine, expire_on_commit=False)
+
+
+@asynccontextmanager
+async def session_scope(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncIterator[AsyncSession]:
+    """Transactional scope: commits on success, rolls back on failure."""
+    async with session_factory() as session:
+        try:
+            yield session
+            await session.commit()
+        except Exception:
+            await session.rollback()
+            raise

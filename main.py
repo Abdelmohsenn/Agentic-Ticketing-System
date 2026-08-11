@@ -1,3 +1,4 @@
+import asyncio
 import sys
 from pathlib import Path
 
@@ -6,45 +7,108 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
 from app.contracts.llm import Message
-from app.core.db import get_session
+from app.core.config import get_settings
+from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.ingestion.pipeline import ingest_directory
 from app.rag.retrieval.pgvector import PgVectorRetriever
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 
+# Track sections score within a few hundredths of each other under cosine
+# similarity (verified empirically — e.g. "Track Overview" consistently
+# outranks the actually-relevant "Certifications" chunk for a deliverables
+# question), so section routing is done by keyword lookup instead of vector
+# ranking. Keys are section names as stored in chunk_metadata["section"].
+SECTION_KEYWORDS: dict[str, list[str]] = {
+    "Certifications": ["deliverable", "certificat", "kpi"],
+    "Program Content": ["curriculum", "syllabus", "course", "subject"],
+    "Job Profiles": ["job profile", "job title", "career", "role after", "work as"],
+    "Where Graduates Work": ["where graduates work", "employer", "hire", "companies"],
+    "Selection Process": ["selection process", "interview", "exam", "admission"],
+    "Who May Apply": ["eligib", "who may apply", "major", "minimum grade"],
+    "Program Details": ["duration", "total hours", "delivery mode", "how long"],
+    "Prerequisite Resources": ["prerequisite"],
+    "Application Information": ["how to apply", "application deadline", "application portal"],
+    "Track Overview": ["overview", "what is the track", "about the track"],
+}
 
-def answer_question(question: str) -> str:
-    query_vec = get_embedding_provider().embed_query(question)
 
-    with get_session() as session:
-        results = PgVectorRetriever(session).search(query_vec, top_k=3)
+async def _detect_track_filter(
+    retriever: PgVectorRetriever, question: str
+) -> dict[str, str] | None:
+    """Match a known track name mentioned in the question so retrieval can be scoped to it."""
+    question_lower = question.lower()
+    known_tracks = await retriever.list_metadata_values("track")
+    matches = [track for track in known_tracks if track.lower() in question_lower]
+    if not matches:
+        return None
+    best_match = max(matches, key=len)
+    return {"track": best_match}
+
+
+def _detect_section_filter(question: str) -> str | None:
+    """Match question phrasing against a fixed keyword->section map."""
+    question_lower = question.lower()
+    for section, keywords in SECTION_KEYWORDS.items():
+        if any(keyword in question_lower for keyword in keywords):
+            return section
+    return None
+
+
+async def answer_question(question: str) -> str:
+    query_vec = await get_embedding_provider().embed_query(question)
+
+    async with get_container().session() as session:
+        retriever = PgVectorRetriever(session)
+        track_filter = await _detect_track_filter(retriever, question)
+        section = _detect_section_filter(question)
+
+        filters = dict(track_filter) if track_filter else {}
+        if section:
+            filters["section"] = section
+
+        top_k = get_settings().top_k
+        results = await retriever.search(query_vec, top_k=top_k, filters=filters or None)
 
     if not results:
         return "No relevant context found in the knowledge base."
 
     context = "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
-    print("--- Retrieved context ---")
+    print(f"--- Retrieved context (track_filter={track_filter}, section={section}) ---")
     for r in results:
-        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:80]}")
+        print(f"  {r.score:.3f} | {r.metadata.get('title')} | {r.content[:200]}")
     print("-------------------------")
 
     messages = [
         Message(role="system", content=f"{SYSTEM_PROMPT}\n\nContext:\n{context}"),
         Message(role="user", content=question),
     ]
-    response = get_llm().invoke([(m.role, m.content) for m in messages])
+    response = await get_llm().ainvoke([(m.role, m.content) for m in messages])
     return response.content
 
 
-def main() -> None:
+async def main() -> None:
     print("Ingesting knowledge base from", KB_DIR)
-    ingest_directory(KB_DIR)
+    await ingest_directory(KB_DIR)
 
-    question = sys.argv[1] if len(sys.argv) > 1 else "متى يبدأ التقديم؟"
-    print(f"\nQuestion: {question}\n")
-    print("Answer:", answer_question(question))
+    try:
+        while True:
+            try:
+                question = input("\nQuestion: ").strip()
+            except (EOFError, KeyboardInterrupt):
+                print("\nExiting.")
+                break
+
+            if not question:
+                continue
+
+            print("Answer:", await answer_question(question))
+    finally:
+        # The loop runs until the user quits, so disposing has to happen here
+        # rather than after a single question.
+        await get_container().dispose()
 
 
 if __name__ == "__main__":
-    main()
+    asyncio.run(main())

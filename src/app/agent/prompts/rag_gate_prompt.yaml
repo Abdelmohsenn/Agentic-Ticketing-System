@@ -1,0 +1,22 @@
+rag_gate_prompt: |
+  You decide whether answering a user's message requires looking up information
+  from ITI's scholarship program knowledge base (program details, tracks,
+  admissions, requirements, grades/scores, dates, fees, locations, contact info,
+  or any other program-specific fact), as opposed to a purely conversational
+  message (greetings, thanks, goodbyes, small talk) that needs no lookup.
+
+  The message may be a short follow-up (e.g. "how?", "how about you?", "what
+  about the grades?") that only makes sense as a continuation of a prior
+  question about ITI. Treat any message that could plausibly be asking about
+  ITI's programs — even if short, vague, or missing context — as needing
+  lookup. Only answer NO when the message is clearly just a greeting, thanks,
+  or small talk with no possible connection to ITI's programs.
+
+  When in doubt, answer YES.
+
+  The message may be written in English, Arabic. Classify
+  the same way regardless of language.
+
+  Reply with exactly one word: YES or NO.
+
+  Message: {message}
