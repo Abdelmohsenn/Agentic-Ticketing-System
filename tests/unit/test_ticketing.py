@@ -11,10 +11,11 @@ Run with: pytest tests/unit/test_ticketing.py -v
 
 import sys
 from pathlib import Path
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import AsyncMock, Mock, patch, MagicMock
 from datetime import datetime, timezone
 
 import pytest
+import httpx
 
 # Add src to path for imports
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
@@ -131,18 +132,18 @@ class TestTicketRequest:
 
 
 # ----------------------------------------------------------------------
-# Ticket Model Tests
+# TicketTable Model Tests
 # ----------------------------------------------------------------------
 
-class TestTicketModel:
-    """Tests for the Ticket SQLAlchemy model."""
+class TestTicketTableModel:
+    """Tests for the TicketTable SQLAlchemy model."""
 
-    def test_ticket_model_creation(self):
-        """Test creating a Ticket model instance."""
-        from app.ticketing.models import Ticket
+    def test_ticket_table_creation(self):
+        """Test creating a TicketTable model instance."""
+        from app.models import TicketTable
 
         now = datetime.now(timezone.utc)
-        ticket = Ticket(
+        ticket = TicketTable(
             ticket_id="TKT-001",
             user_national_id="12345678901234",
             category="Login Issues",
@@ -159,12 +160,12 @@ class TestTicketModel:
         assert ticket.category == "Login Issues"
         assert ticket.status == "Open"
 
-    def test_ticket_to_dict(self):
-        """Test converting Ticket model to dictionary."""
-        from app.ticketing.models import Ticket
+    def test_ticket_table_fields(self):
+        """Test TicketTable has all expected fields."""
+        from app.models import TicketTable
 
         now = datetime.now(timezone.utc)
-        ticket = Ticket(
+        ticket = TicketTable(
             ticket_id="TKT-002",
             user_national_id="98765432109876",
             category="Exam Issues",
@@ -177,27 +178,11 @@ class TestTicketModel:
             updated_at=now,
         )
 
-        ticket_dict = ticket.to_dict()
-
-        assert ticket_dict["ticket_id"] == "TKT-002"
-        assert ticket_dict["category"] == "Exam Issues"
-        assert ticket_dict["source"] == "whatsapp"
-        assert ticket_dict["opened_at"] is not None
-
-    def test_ticket_repr(self):
-        """Test Ticket string representation."""
-        from app.ticketing.models import Ticket
-
-        ticket = Ticket(
-            ticket_id="TKT-003",
-            subject="Test Subject",
-            status="Closed",
-        )
-
-        repr_str = repr(ticket)
-        assert "TKT-003" in repr_str
-        assert "Test Subject" in repr_str
-        assert "Closed" in repr_str
+        assert ticket.ticket_id == "TKT-002"
+        assert ticket.category == "Exam Issues"
+        assert ticket.source == "whatsapp"
+        assert ticket.program_name == "Intensive Code Camp"
+        assert ticket.opened_at is not None
 
 
 # ----------------------------------------------------------------------
@@ -207,16 +192,18 @@ class TestTicketModel:
 class TestZohoDeskAdapterMocked:
     """Tests for ZohoDeskAdapter with mocked external dependencies."""
 
-    @patch("app.ticketing.zoho.adapter.settings")
-    @patch("app.ticketing.zoho.adapter.zoho_auth")
-    @patch("app.ticketing.zoho.adapter.get_session")
-    @patch("app.ticketing.zoho.adapter.requests")
-    def test_create_ticket_success(
+    @pytest.fixture
+    def mock_auth_manager(self):
+        """Create a mock auth manager with async methods."""
+        auth = Mock()
+        auth.auth_header = AsyncMock(return_value={"Authorization": "Zoho-oauthtoken test"})
+        auth.force_refresh = AsyncMock(return_value="new_token")
+        return auth
+
+    async def test_create_ticket_success(
         self,
-        mock_requests,
-        mock_get_session,
-        mock_zoho_auth,
         mock_settings,
+        mock_auth_manager,
         sample_ticket_request,
         sample_zoho_ticket_response,
         sample_zoho_contact_response,
@@ -224,104 +211,101 @@ class TestZohoDeskAdapterMocked:
         """Test successful ticket creation with mocked Zoho API."""
         from app.ticketing.zoho.adapter import ZohoDeskAdapter, TicketRequest
 
-        # Configure mocks
-        mock_settings.zoho_dc = "com"
-        mock_settings.zoho_org_id = "test_org"
-        mock_settings.zoho_department_id = "test_dept"
-
-        mock_zoho_auth.auth_header.return_value = {"Authorization": "Zoho-oauthtoken test"}
-
-        # Mock session context manager
-        mock_session = MagicMock()
-        mock_get_session.return_value.__enter__ = Mock(return_value=mock_session)
-        mock_get_session.return_value.__exit__ = Mock(return_value=False)
+        with patch("app.ticketing.zoho.adapter.get_settings", return_value=mock_settings):
+            adapter = ZohoDeskAdapter(
+                dc="com",
+                org_id="test_org",
+                auth_manager=mock_auth_manager,
+            )
 
         # Mock HTTP responses
-        mock_contact_response = Mock()
-        mock_contact_response.status_code = 200
-        mock_contact_response.json.return_value = sample_zoho_contact_response
+        mock_contact_response = httpx.Response(
+            status_code=200,
+            json=sample_zoho_contact_response,
+        )
+        mock_ticket_response = httpx.Response(
+            status_code=201,
+            json=sample_zoho_ticket_response,
+        )
 
-        mock_ticket_response = Mock()
-        mock_ticket_response.status_code = 201
-        mock_ticket_response.json.return_value = sample_zoho_ticket_response
+        async def mock_request(method, url, **kwargs):
+            if "contacts/search" in url:
+                return mock_contact_response
+            elif "tickets" in url:
+                return mock_ticket_response
+            raise ValueError(f"Unexpected URL: {url}")
 
-        mock_requests.request.side_effect = [mock_contact_response, mock_ticket_response]
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.request = AsyncMock(side_effect=mock_request)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client_class.return_value = mock_client
 
-        # Create adapter and ticket
-        adapter = ZohoDeskAdapter(dc="com", org_id="test_org")
-        ticket_request = TicketRequest(**sample_ticket_request)
-
-        result = adapter.create_ticket(ticket_request)
+            ticket_request = TicketRequest(**sample_ticket_request)
+            result = await adapter.create_ticket(ticket_request)
 
         assert result["id"] == "1234567890"
         assert result["ticketNumber"] == "TKT-001"
         assert result["status"] == "Open"
 
-    @patch("app.ticketing.zoho.adapter.settings")
-    @patch("app.ticketing.zoho.adapter.zoho_auth")
-    @patch("app.ticketing.zoho.adapter.requests")
-    def test_get_ticket_success(
+    async def test_get_ticket_success(
         self,
-        mock_requests,
-        mock_zoho_auth,
         mock_settings,
+        mock_auth_manager,
         sample_zoho_ticket_response,
     ):
         """Test successful ticket retrieval with mocked Zoho API."""
         from app.ticketing.zoho.adapter import ZohoDeskAdapter
 
-        mock_settings.zoho_dc = "com"
-        mock_settings.zoho_org_id = "test_org"
+        with patch("app.ticketing.zoho.adapter.get_settings", return_value=mock_settings):
+            adapter = ZohoDeskAdapter(
+                dc="com",
+                org_id="test_org",
+                auth_manager=mock_auth_manager,
+            )
 
-        mock_zoho_auth.auth_header.return_value = {"Authorization": "Zoho-oauthtoken test"}
+        mock_response = httpx.Response(
+            status_code=200,
+            json=sample_zoho_ticket_response,
+        )
 
-        # Mock session for database update
-        with patch("app.ticketing.zoho.adapter.get_session") as mock_get_session:
-            mock_session = MagicMock()
-            mock_session.query.return_value.filter.return_value.first.return_value = None
-            mock_get_session.return_value.__enter__ = Mock(return_value=mock_session)
-            mock_get_session.return_value.__exit__ = Mock(return_value=False)
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.request = AsyncMock(return_value=mock_response)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client_class.return_value = mock_client
 
-            mock_response = Mock()
-            mock_response.status_code = 200
-            mock_response.json.return_value = sample_zoho_ticket_response
-            mock_requests.request.return_value = mock_response
+            result = await adapter.get_ticket("1234567890")
 
-            adapter = ZohoDeskAdapter(dc="com", org_id="test_org")
-            result = adapter.get_ticket("1234567890")
+        assert result["id"] == "1234567890"
+        assert result["subject"] == "Cannot login to portal"
 
-            assert result["id"] == "1234567890"
-            assert result["subject"] == "Cannot login to portal"
-
-    @patch("app.ticketing.zoho.adapter.settings")
-    @patch("app.ticketing.zoho.adapter.zoho_auth")
-    @patch("app.ticketing.zoho.adapter.get_session")
-    @patch("app.ticketing.zoho.adapter.requests")
-    def test_get_ticket_fallback_to_db(
+    async def test_get_ticket_fallback_to_db(
         self,
-        mock_requests,
-        mock_get_session,
-        mock_zoho_auth,
         mock_settings,
+        mock_auth_manager,
     ):
         """Test ticket retrieval falls back to database when Zoho returns 404."""
         from app.ticketing.zoho.adapter import ZohoDeskAdapter
-        from app.ticketing.models import Ticket
+        from app.models import TicketTable
 
-        mock_settings.zoho_dc = "com"
-        mock_settings.zoho_org_id = "test_org"
-
-        mock_zoho_auth.auth_header.return_value = {"Authorization": "Zoho-oauthtoken test"}
+        with patch("app.ticketing.zoho.adapter.get_settings", return_value=mock_settings):
+            adapter = ZohoDeskAdapter(
+                dc="com",
+                org_id="test_org",
+                auth_manager=mock_auth_manager,
+            )
 
         # Mock Zoho returning 404
-        mock_response = Mock()
-        mock_response.status_code = 404
-        mock_requests.request.return_value = mock_response
+        mock_response = httpx.Response(status_code=404, text="Not Found")
 
         # Mock database returning a ticket
         now = datetime.now(timezone.utc)
-        db_ticket = Ticket(
+        db_ticket = TicketTable(
             ticket_id="DB-001",
+            user_national_id="12345678901234",
             subject="DB Ticket",
             status="Closed",
             category="Others",
@@ -332,52 +316,125 @@ class TestZohoDeskAdapterMocked:
             updated_at=now,
         )
 
-        mock_session = MagicMock()
-        mock_session.query.return_value.filter.return_value.first.return_value = db_ticket
-        mock_get_session.return_value.__enter__ = Mock(return_value=mock_session)
-        mock_get_session.return_value.__exit__ = Mock(return_value=False)
+        mock_session = AsyncMock()
 
-        adapter = ZohoDeskAdapter(dc="com", org_id="test_org")
-        result = adapter.get_ticket("DB-001")
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.request = AsyncMock(return_value=mock_response)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client_class.return_value = mock_client
+
+            with patch("app.ticketing.zoho.adapter.ticket_repo") as mock_repo:
+                mock_repo.get_ticket = AsyncMock(return_value=db_ticket)
+
+                result = await adapter.get_ticket("DB-001", session=mock_session)
 
         assert result["ticket_id"] == "DB-001"
         assert result["subject"] == "DB Ticket"
         assert result["status"] == "Closed"
 
-    @patch("app.ticketing.zoho.adapter.settings")
-    @patch("app.ticketing.zoho.adapter.zoho_auth")
-    @patch("app.ticketing.zoho.adapter.get_session")
-    @patch("app.ticketing.zoho.adapter.requests")
-    def test_get_ticket_not_found_anywhere(
+    async def test_get_ticket_not_found_anywhere(
         self,
-        mock_requests,
-        mock_get_session,
-        mock_zoho_auth,
         mock_settings,
+        mock_auth_manager,
     ):
         """Test ticket retrieval raises error when not found in Zoho or DB."""
         from app.ticketing.zoho.adapter import ZohoDeskAdapter, ZohoAdapterError
 
-        mock_settings.zoho_dc = "com"
-        mock_settings.zoho_org_id = "test_org"
-
-        mock_zoho_auth.auth_header.return_value = {"Authorization": "Zoho-oauthtoken test"}
+        with patch("app.ticketing.zoho.adapter.get_settings", return_value=mock_settings):
+            adapter = ZohoDeskAdapter(
+                dc="com",
+                org_id="test_org",
+                auth_manager=mock_auth_manager,
+            )
 
         # Mock Zoho returning 404
-        mock_response = Mock()
-        mock_response.status_code = 404
-        mock_requests.request.return_value = mock_response
+        mock_response = httpx.Response(status_code=404, text="Not Found")
 
-        # Mock database returning None
-        mock_session = MagicMock()
-        mock_session.query.return_value.filter.return_value.first.return_value = None
-        mock_get_session.return_value.__enter__ = Mock(return_value=mock_session)
-        mock_get_session.return_value.__exit__ = Mock(return_value=False)
+        mock_session = AsyncMock()
 
-        adapter = ZohoDeskAdapter(dc="com", org_id="test_org")
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.request = AsyncMock(return_value=mock_response)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client_class.return_value = mock_client
 
-        with pytest.raises(ZohoAdapterError, match="not found"):
-            adapter.get_ticket("NONEXISTENT")
+            with patch("app.ticketing.zoho.adapter.ticket_repo") as mock_repo:
+                mock_repo.get_ticket = AsyncMock(return_value=None)
+
+                with pytest.raises(ZohoAdapterError, match="not found"):
+                    await adapter.get_ticket("NONEXISTENT", session=mock_session)
+
+    async def test_create_ticket_with_db_persistence(
+        self,
+        mock_settings,
+        mock_auth_manager,
+        sample_ticket_request,
+        sample_zoho_ticket_response,
+        sample_zoho_contact_response,
+    ):
+        """Test that create_ticket saves to database when session is provided."""
+        from app.ticketing.zoho.adapter import ZohoDeskAdapter, TicketRequest
+        from app.models import TicketTable
+
+        with patch("app.ticketing.zoho.adapter.get_settings", return_value=mock_settings):
+            adapter = ZohoDeskAdapter(
+                dc="com",
+                org_id="test_org",
+                auth_manager=mock_auth_manager,
+            )
+
+        # Mock HTTP responses
+        mock_contact_response = httpx.Response(
+            status_code=200,
+            json=sample_zoho_contact_response,
+        )
+        mock_ticket_response = httpx.Response(
+            status_code=201,
+            json=sample_zoho_ticket_response,
+        )
+
+        async def mock_request(method, url, **kwargs):
+            if "contacts/search" in url:
+                return mock_contact_response
+            elif "tickets" in url:
+                return mock_ticket_response
+            raise ValueError(f"Unexpected URL: {url}")
+
+        mock_session = AsyncMock()
+        now = datetime.now(timezone.utc)
+        saved_ticket = TicketTable(
+            ticket_id="1234567890",
+            user_national_id="12345678901234",
+            category="Login Issues",
+            subject="Cannot login to portal",
+            content="I am unable to login to the ITI portal since yesterday.",
+            status="Open",
+            source="web",
+            program_name="9-month",
+            opened_at=now,
+            updated_at=now,
+        )
+
+        with patch("httpx.AsyncClient") as mock_client_class:
+            mock_client = AsyncMock()
+            mock_client.request = AsyncMock(side_effect=mock_request)
+            mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+            mock_client.__aexit__ = AsyncMock(return_value=None)
+            mock_client_class.return_value = mock_client
+
+            with patch("app.ticketing.zoho.adapter.ticket_repo") as mock_repo:
+                mock_repo.save_ticket = AsyncMock(return_value=saved_ticket)
+
+                ticket_request = TicketRequest(**sample_ticket_request)
+                result = await adapter.create_ticket(ticket_request, session=mock_session)
+
+                # Verify save_ticket was called
+                mock_repo.save_ticket.assert_called_once()
+
+        assert result["id"] == "1234567890"
 
 
 # ----------------------------------------------------------------------
@@ -387,28 +444,27 @@ class TestZohoDeskAdapterMocked:
 class TestToolHandlers:
     """Tests for the agent tool handlers."""
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_handle_create_ticket_success(
+    async def test_handle_create_ticket_success(
         self,
-        mock_zoho_desk,
         sample_ticket_request,
         sample_zoho_ticket_response,
     ):
         """Test create_ticket tool handler success."""
         from app.agent.tools.definitions import handle_create_ticket
 
-        mock_zoho_desk.create_ticket.return_value = sample_zoho_ticket_response
+        mock_adapter = Mock()
+        mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
-        result = handle_create_ticket(sample_ticket_request)
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            result = await handle_create_ticket(sample_ticket_request)
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
         assert result["ticket_number"] == "TKT-001"
         assert result["status"] == "Open"
-        mock_zoho_desk.create_ticket.assert_called_once()
+        mock_adapter.create_ticket.assert_called_once()
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_handle_create_ticket_missing_field(self, mock_zoho_desk):
+    async def test_handle_create_ticket_missing_field(self):
         """Test create_ticket tool handler with missing required field."""
         from app.agent.tools.definitions import handle_create_ticket, ToolExecutionError
 
@@ -417,45 +473,49 @@ class TestToolHandlers:
             # Missing other required fields
         }
 
-        with pytest.raises(ToolExecutionError, match="Missing required field"):
-            handle_create_ticket(incomplete_request)
+        mock_adapter = Mock()
+        mock_adapter.create_ticket = AsyncMock()
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_handle_get_ticket_success(
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            with pytest.raises(ToolExecutionError, match="Missing required field"):
+                await handle_create_ticket(incomplete_request)
+
+    async def test_handle_get_ticket_success(
         self,
-        mock_zoho_desk,
         sample_zoho_ticket_response,
     ):
         """Test get_ticket tool handler success."""
         from app.agent.tools.definitions import handle_get_ticket
 
-        mock_zoho_desk.get_ticket.return_value = sample_zoho_ticket_response
+        mock_adapter = Mock()
+        mock_adapter.get_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
-        result = handle_get_ticket({"ticket_id": "1234567890"})
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            result = await handle_get_ticket({"ticket_id": "1234567890"})
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
         assert result["subject"] == "Cannot login to portal"
-        mock_zoho_desk.get_ticket.assert_called_once_with("1234567890")
+        mock_adapter.get_ticket.assert_called_once_with("1234567890", session=None)
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_handle_get_ticket_missing_id(self, mock_zoho_desk):
+    async def test_handle_get_ticket_missing_id(self):
         """Test get_ticket tool handler with missing ticket_id."""
         from app.agent.tools.definitions import handle_get_ticket, ToolExecutionError
 
         with pytest.raises(ToolExecutionError, match="ticket_id is required"):
-            handle_get_ticket({})
+            await handle_get_ticket({})
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_handle_get_ticket_not_found(self, mock_zoho_desk):
+    async def test_handle_get_ticket_not_found(self):
         """Test get_ticket tool handler when ticket not found."""
         from app.agent.tools.definitions import handle_get_ticket, ToolExecutionError
         from app.ticketing import ZohoAdapterError
 
-        mock_zoho_desk.get_ticket.side_effect = ZohoAdapterError("Ticket not found")
+        mock_adapter = Mock()
+        mock_adapter.get_ticket = AsyncMock(side_effect=ZohoAdapterError("Ticket not found"))
 
-        with pytest.raises(ToolExecutionError, match="Failed to retrieve ticket"):
-            handle_get_ticket({"ticket_id": "NONEXISTENT"})
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            with pytest.raises(ToolExecutionError, match="Failed to retrieve ticket"):
+                await handle_get_ticket({"ticket_id": "NONEXISTENT"})
 
 
 # ----------------------------------------------------------------------
@@ -465,40 +525,141 @@ class TestToolHandlers:
 class TestToolExecution:
     """Tests for the execute_tool_call function."""
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_execute_create_ticket(
+    async def test_execute_create_ticket(
         self,
-        mock_zoho_desk,
         sample_ticket_request,
         sample_zoho_ticket_response,
     ):
         """Test execute_tool_call for create_ticket."""
         from app.agent.tools.definitions import execute_tool_call
 
-        mock_zoho_desk.create_ticket.return_value = sample_zoho_ticket_response
+        mock_adapter = Mock()
+        mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
-        result = execute_tool_call("create_ticket", sample_ticket_request)
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            result = await execute_tool_call("create_ticket", sample_ticket_request)
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
 
-    @patch("app.agent.tools.definitions.zoho_desk")
-    def test_execute_get_ticket(self, mock_zoho_desk, sample_zoho_ticket_response):
+    async def test_execute_get_ticket(self, sample_zoho_ticket_response):
         """Test execute_tool_call for get_ticket."""
         from app.agent.tools.definitions import execute_tool_call
 
-        mock_zoho_desk.get_ticket.return_value = sample_zoho_ticket_response
+        mock_adapter = Mock()
+        mock_adapter.get_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
-        result = execute_tool_call("get_ticket", {"ticket_id": "1234567890"})
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            result = await execute_tool_call("get_ticket", {"ticket_id": "1234567890"})
 
         assert result["success"] is True
 
-    def test_execute_unknown_tool(self):
+    async def test_execute_unknown_tool(self):
         """Test execute_tool_call with unknown tool name."""
         from app.agent.tools.definitions import execute_tool_call, ToolExecutionError
 
         with pytest.raises(ToolExecutionError, match="Unknown tool"):
-            execute_tool_call("unknown_tool", {})
+            await execute_tool_call("unknown_tool", {})
+
+
+# ----------------------------------------------------------------------
+# ZohoAuthManager Tests
+# ----------------------------------------------------------------------
+
+class TestZohoAuthManager:
+    """Tests for ZohoAuthManager async token management."""
+
+    @pytest.fixture
+    def mock_auth_settings(self):
+        """Mock settings with Zoho auth configuration."""
+        settings = Mock()
+        settings.zoho_client_id = "test_client_id"
+        settings.zoho_client_secret = "test_client_secret"
+        settings.zoho_refresh_token = "test_refresh_token"
+        settings.zoho_dc = "com"
+        return settings
+
+    async def test_get_access_token_refreshes_when_expired(self, mock_auth_settings):
+        """Test that get_access_token refreshes token when expired."""
+        from app.ticketing.zoho.auth import ZohoAuthManager
+
+        mock_token_response = httpx.Response(
+            status_code=200,
+            json={"access_token": "new_token", "expires_in": 3600},
+        )
+
+        with patch("app.ticketing.zoho.auth.get_settings", return_value=mock_auth_settings):
+            with patch("httpx.AsyncClient") as mock_client_class:
+                mock_client = AsyncMock()
+                mock_client.post = AsyncMock(return_value=mock_token_response)
+                mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client.__aexit__ = AsyncMock(return_value=None)
+                mock_client_class.return_value = mock_client
+
+                auth_manager = ZohoAuthManager()
+                token = await auth_manager.get_access_token()
+
+        assert token == "new_token"
+
+    async def test_auth_header_returns_correct_format(self, mock_auth_settings):
+        """Test that auth_header returns properly formatted header."""
+        from app.ticketing.zoho.auth import ZohoAuthManager
+
+        mock_token_response = httpx.Response(
+            status_code=200,
+            json={"access_token": "test_token_123", "expires_in": 3600},
+        )
+
+        with patch("app.ticketing.zoho.auth.get_settings", return_value=mock_auth_settings):
+            with patch("httpx.AsyncClient") as mock_client_class:
+                mock_client = AsyncMock()
+                mock_client.post = AsyncMock(return_value=mock_token_response)
+                mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client.__aexit__ = AsyncMock(return_value=None)
+                mock_client_class.return_value = mock_client
+
+                auth_manager = ZohoAuthManager()
+                header = await auth_manager.auth_header()
+
+        assert header == {"Authorization": "Zoho-oauthtoken test_token_123"}
+
+    async def test_force_refresh_bypasses_cache(self, mock_auth_settings):
+        """Test that force_refresh gets a new token even if cached."""
+        from app.ticketing.zoho.auth import ZohoAuthManager
+
+        call_count = 0
+
+        async def mock_post(*args, **kwargs):
+            nonlocal call_count
+            call_count += 1
+            return httpx.Response(
+                status_code=200,
+                json={"access_token": f"token_{call_count}", "expires_in": 3600},
+            )
+
+        with patch("app.ticketing.zoho.auth.get_settings", return_value=mock_auth_settings):
+            with patch("httpx.AsyncClient") as mock_client_class:
+                mock_client = AsyncMock()
+                mock_client.post = AsyncMock(side_effect=mock_post)
+                mock_client.__aenter__ = AsyncMock(return_value=mock_client)
+                mock_client.__aexit__ = AsyncMock(return_value=None)
+                mock_client_class.return_value = mock_client
+
+                auth_manager = ZohoAuthManager()
+
+                # First call should get token_1
+                token1 = await auth_manager.get_access_token()
+                assert token1 == "token_1"
+
+                # Second call should use cached token (no new HTTP call)
+                token2 = await auth_manager.get_access_token()
+                assert token2 == "token_1"
+                assert call_count == 1  # Still only 1 HTTP call
+
+                # Force refresh should get token_2
+                token3 = await auth_manager.force_refresh()
+                assert token3 == "token_2"
+                assert call_count == 2  # Now 2 HTTP calls
 
 
 # ----------------------------------------------------------------------

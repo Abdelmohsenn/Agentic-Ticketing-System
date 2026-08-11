@@ -15,12 +15,12 @@ a valid access token. adapter.py depends on this, not the other way around.
 
 from __future__ import annotations
 
+import asyncio
 import time
-import threading
 
-import requests
+import httpx
 
-from config import settings
+from app.core.config import get_settings
 
 
 class ZohoAuthError(Exception):
@@ -35,6 +35,7 @@ class ZohoAuthManager:
         refresh_token: str | None = None,
         dc: str | None = None,
     ):
+        settings = get_settings()
         self.client_id = client_id or settings.zoho_client_id
         self.client_secret = client_secret or settings.zoho_client_secret
         self.refresh_token = refresh_token or settings.zoho_refresh_token
@@ -48,36 +49,36 @@ class ZohoAuthManager:
 
         self._access_token: str | None = None
         self._expires_at: float = 0.0  # unix timestamp
-        self._lock = threading.Lock()
+        self._lock = asyncio.Lock()
 
     @property
     def accounts_base_url(self) -> str:
         # Token endpoint lives on accounts.zoho.<dc>, not desk.zoho.<dc>
         return f"https://accounts.zoho.{self.dc}/oauth/v2/token"
 
-    def get_access_token(self) -> str:
+    async def get_access_token(self) -> str:
         """
         Returns a valid access token, refreshing it first if it's missing or
-        about to expire. Thread-safe — multiple concurrent requests won't each
+        about to expire. Async-safe — multiple concurrent requests won't each
         trigger their own refresh call.
         """
-        with self._lock:
+        async with self._lock:
             # 60s buffer so we never hand out a token that expires mid-request
             if self._access_token is None or time.time() >= self._expires_at - 60:
-                self._refresh_access_token()
+                await self._refresh_access_token()
             return self._access_token
 
-    def _refresh_access_token(self) -> None:
-        response = requests.post(
-            self.accounts_base_url,
-            params={
-                "refresh_token": self.refresh_token,
-                "client_id": self.client_id,
-                "client_secret": self.client_secret,
-                "grant_type": "refresh_token",
-            },
-            timeout=30,
-        )
+    async def _refresh_access_token(self) -> None:
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await client.post(
+                self.accounts_base_url,
+                params={
+                    "refresh_token": self.refresh_token,
+                    "client_id": self.client_id,
+                    "client_secret": self.client_secret,
+                    "grant_type": "refresh_token",
+                },
+            )
 
         if response.status_code != 200:
             raise ZohoAuthError(
@@ -94,22 +95,23 @@ class ZohoAuthManager:
         # Zoho returns expires_in in seconds (typically 3600)
         self._expires_at = time.time() + data.get("expires_in", 3600)
 
-    def auth_header(self) -> dict:
+    async def auth_header(self) -> dict:
         """Convenience helper — returns the ready-to-use Authorization header."""
-        return {"Authorization": f"Zoho-oauthtoken {self.get_access_token()}"}
+        token = await self.get_access_token()
+        return {"Authorization": f"Zoho-oauthtoken {token}"}
 
-    def force_refresh(self) -> str:
+    async def force_refresh(self) -> str:
         """
         Bypasses the cache and refreshes immediately, even if the cached token
         looks unexpired. Used when Zoho rejects a token with 401 mid-session
         (e.g. it was revoked externally) — our expiry math says it should still
         be valid, but Zoho disagrees, so we trust Zoho and refresh anyway.
         """
-        with self._lock:
-            self._refresh_access_token()
+        async with self._lock:
+            await self._refresh_access_token()
             return self._access_token
 
 
-# Module-level singleton — one shared token manager for the whole app,
-# so the access token cache is actually shared across callers.
-zoho_auth = ZohoAuthManager()
+def get_zoho_auth() -> ZohoAuthManager:
+    """Factory function to create a ZohoAuthManager instance."""
+    return ZohoAuthManager()

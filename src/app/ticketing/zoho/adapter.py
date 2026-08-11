@@ -22,17 +22,18 @@ Zoho Desk Field Mapping:
 
 from __future__ import annotations
 
-import time
+import asyncio
 import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-import requests
+import httpx
 
-from config import settings
-from app.core.db import get_session
-from app.ticketing.models import Ticket
-from .auth import zoho_auth, ZohoAuthError
+from app.core.config import get_settings
+from app.schemas import Ticket
+from app.models import TicketTable
+from app.repositories import tickets as ticket_repo
+from .auth import ZohoAuthManager, ZohoAuthError, get_zoho_auth
 
 logger = logging.getLogger(__name__)
 
@@ -88,24 +89,44 @@ class TicketRequest:
 
 
 class ZohoDeskAdapter:
-    def __init__(self, dc: str | None = None, org_id: str | None = None):
+    def __init__(
+        self,
+        dc: str | None = None,
+        org_id: str | None = None,
+        auth_manager: ZohoAuthManager | None = None,
+    ):
+        settings = get_settings()
         self.dc = dc or settings.zoho_dc
         self.org_id = org_id or settings.zoho_org_id
+        self._auth = auth_manager
 
         if not self.org_id:
             raise ZohoAdapterError("ZOHO_ORG_ID is required but not set.")
 
     @property
+    def auth(self) -> ZohoAuthManager:
+        """Lazy initialization of auth manager."""
+        if self._auth is None:
+            self._auth = get_zoho_auth()
+        return self._auth
+
+    @property
     def base_url(self) -> str:
         return f"https://desk.zoho.{self.dc}/api/v1"
 
-    def _headers(self) -> dict:
-        headers = zoho_auth.auth_header()
+    async def _headers(self) -> dict:
+        headers = await self.auth.auth_header()
         headers["orgId"] = self.org_id
         headers["Content-Type"] = "application/json"
         return headers
 
-    def _request(self, method: str, url: str, **kwargs) -> requests.Response:
+    async def _request(
+        self,
+        method: str,
+        url: str,
+        client: httpx.AsyncClient,
+        **kwargs
+    ) -> httpx.Response:
         """
         Centralized request wrapper for every Zoho Desk API call. Handles:
 
@@ -123,17 +144,17 @@ class ZohoDeskAdapter:
         did_force_refresh = False
 
         for attempt in range(1, MAX_ATTEMPTS + 1):
-            headers = kwargs.pop("headers", None) or self._headers()
+            headers = kwargs.pop("headers", None) or await self._headers()
 
             try:
-                response = requests.request(method, url, headers=headers, timeout=30, **kwargs)
-            except requests.exceptions.RequestException as e:
+                response = await client.request(method, url, headers=headers, **kwargs)
+            except httpx.RequestError as e:
                 last_error = e
                 logger.warning(
                     "Zoho request failed (attempt %d/%d): %s", attempt, MAX_ATTEMPTS, e
                 )
                 if attempt < MAX_ATTEMPTS:
-                    time.sleep(BASE_BACKOFF_SECONDS * (2 ** (attempt - 1)))
+                    await asyncio.sleep(BASE_BACKOFF_SECONDS * (2 ** (attempt - 1)))
                     continue
                 raise ZohoAdapterError(
                     f"Zoho request failed after {MAX_ATTEMPTS} attempts: {e}"
@@ -143,11 +164,11 @@ class ZohoDeskAdapter:
             if response.status_code == 401 and not did_force_refresh:
                 logger.info("Zoho returned 401 — forcing token refresh and retrying once.")
                 try:
-                    zoho_auth.force_refresh()
+                    await self.auth.force_refresh()
                 except ZohoAuthError as e:
                     raise ZohoAdapterError(f"Token refresh failed after 401: {e}") from e
                 did_force_refresh = True
-                continue  # retry immediately with the new token, doesn't count against backoff much
+                continue  # retry immediately with the new token
 
             # --- 429 / 5xx: transient, worth retrying ---
             if response.status_code in RETRYABLE_STATUS_CODES:
@@ -161,7 +182,7 @@ class ZohoDeskAdapter:
                         "Zoho returned %d (attempt %d/%d), retrying in %.1fs",
                         response.status_code, attempt, MAX_ATTEMPTS, wait,
                     )
-                    time.sleep(wait)
+                    await asyncio.sleep(wait)
                     continue
                 raise ZohoAdapterError(
                     f"Zoho returned {response.status_code} after {MAX_ATTEMPTS} attempts: {response.text}"
@@ -178,11 +199,12 @@ class ZohoDeskAdapter:
     # Contacts — Zoho Desk requires a contactId to create a ticket.
     # ------------------------------------------------------------------
 
-    def _find_contact_by_email(self, email: str) -> str | None:
+    async def _find_contact_by_email(self, email: str, client: httpx.AsyncClient) -> str | None:
         """Returns contactId if a contact with this email already exists, else None."""
-        response = self._request(
+        response = await self._request(
             "GET",
             f"{self.base_url}/contacts/search",
+            client,
             params={"email": email},
         )
 
@@ -198,7 +220,13 @@ class ZohoDeskAdapter:
         contacts = data.get("data", [])
         return contacts[0]["id"] if contacts else None
 
-    def _create_contact(self, name: str, email: str, phone: str) -> str:
+    async def _create_contact(
+        self,
+        name: str,
+        email: str,
+        phone: str,
+        client: httpx.AsyncClient,
+    ) -> str:
         """Creates a new contact and returns its contactId."""
         first_name, _, last_name = name.partition(" ")
 
@@ -209,7 +237,7 @@ class ZohoDeskAdapter:
             "phone": phone,
         }
 
-        response = self._request("POST", f"{self.base_url}/contacts", json=payload)
+        response = await self._request("POST", f"{self.base_url}/contacts", client, json=payload)
 
         if response.status_code not in (200, 201):
             raise ZohoAdapterError(
@@ -218,76 +246,100 @@ class ZohoDeskAdapter:
 
         return response.json()["id"]
 
-    def _get_or_create_contact_id(self, name: str, email: str, phone: str) -> str:
-        contact_id = self._find_contact_by_email(email)
+    async def _get_or_create_contact_id(
+        self,
+        name: str,
+        email: str,
+        phone: str,
+        client: httpx.AsyncClient,
+    ) -> str:
+        contact_id = await self._find_contact_by_email(email, client)
         if contact_id:
             return contact_id
-        return self._create_contact(name, email, phone)
+        return await self._create_contact(name, email, phone, client)
 
     # ------------------------------------------------------------------
     # Tickets
     # ------------------------------------------------------------------
 
-    def create_ticket(self, ticket: TicketRequest) -> dict:
+    async def create_ticket(self, ticket: TicketRequest, session=None) -> dict:
         """
-        Creates a ticket in Zoho Desk and saves it to the local database.
+        Creates a ticket in Zoho Desk and optionally saves it to the local database.
 
         Looks up (or creates) the contact first, since Zoho requires a contactId
         rather than raw name/email on the ticket.
 
+        Args:
+            ticket: The ticket request data
+            session: Optional AsyncSession for database persistence. If provided,
+                     the ticket will be saved to the local database.
+
         Returns the created ticket's data (includes its Zoho ticket id/number).
         """
-        try:
-            contact_id = self._get_or_create_contact_id(
-                ticket.contact_name, ticket.email, ticket.phone
-            )
-        except ZohoAuthError as e:
-            raise ZohoAdapterError(f"Auth failed while resolving contact: {e}") from e
+        settings = get_settings()
 
-        payload = {
-            # Standard Zoho Desk fields
-            "subject": ticket.subject,
-            "description": ticket.description,
-            "contactId": contact_id,
-            "departmentId": settings.zoho_department_id or None,
-            FIELD_CHANNEL: ticket.channel,
-            FIELD_CLASSIFICATION: ticket.classification,
-            # Custom fields
-            CF_PROGRAM_NAME: ticket.program_name,
-        }
+        async with httpx.AsyncClient(timeout=30) as client:
+            try:
+                contact_id = await self._get_or_create_contact_id(
+                    ticket.contact_name, ticket.email, ticket.phone, client
+                )
+            except ZohoAuthError as e:
+                raise ZohoAdapterError(f"Auth failed while resolving contact: {e}") from e
 
-        # Optional custom field
-        if ticket.personal_id:
-            payload[CF_PERSONAL_ID] = ticket.personal_id
+            # Custom fields must be nested under "cf" key
+            cf_fields = {
+                CF_PROGRAM_NAME: ticket.program_name,
+            }
+            if ticket.personal_id:
+                cf_fields[CF_PERSONAL_ID] = ticket.personal_id
 
-        # Drop keys with None values — Zoho doesn't want nulls for optional fields
-        payload = {k: v for k, v in payload.items() if v is not None}
+            payload = {
+                # Standard Zoho Desk fields
+                "subject": ticket.subject,
+                "description": ticket.description,
+                "contactId": contact_id,
+                "departmentId": settings.zoho_department_id or None,
+                FIELD_CHANNEL: ticket.channel,
+                FIELD_CLASSIFICATION: ticket.classification,
+                # Custom fields nested under "cf"
+                "cf": cf_fields,
+            }
 
-        response = self._request("POST", f"{self.base_url}/tickets", json=payload)
+            # Drop keys with None values — Zoho doesn't want nulls for optional fields
+            payload = {k: v for k, v in payload.items() if v is not None}
 
-        if response.status_code not in (200, 201):
-            raise ZohoAdapterError(
-                f"Ticket creation failed (status {response.status_code}): {response.text}"
-            )
+            response = await self._request("POST", f"{self.base_url}/tickets", client, json=payload)
 
-        zoho_data = response.json()
+            if response.status_code not in (200, 201):
+                raise ZohoAdapterError(
+                    f"Ticket creation failed (status {response.status_code}): {response.text}"
+                )
 
-        # Save ticket to local database
-        self._save_ticket_to_db(zoho_data, ticket)
+            zoho_data = response.json()
+
+        # Save ticket to local database if session provided
+        if session is not None:
+            await self._save_ticket_to_db(zoho_data, ticket, session)
 
         return zoho_data
 
-    def _save_ticket_to_db(self, zoho_data: dict, ticket_request: TicketRequest) -> Ticket:
+    async def _save_ticket_to_db(
+        self,
+        zoho_data: dict,
+        ticket_request: TicketRequest,
+        session,
+    ) -> TicketTable:
         """
         Persists the ticket to the local database after Zoho creation.
 
-        Maps Zoho response fields to our database schema.
+        Maps Zoho response fields to our database schema using the existing
+        ticket repository.
         """
         now = datetime.now(timezone.utc)
 
-        db_ticket = Ticket(
+        ticket_schema = Ticket(
             ticket_id=str(zoho_data.get("id") or zoho_data.get("ticketNumber")),
-            user_national_id=ticket_request.personal_id,
+            user_national_id=ticket_request.personal_id or "",
             category=ticket_request.classification,
             subject=ticket_request.subject,
             content=ticket_request.description,
@@ -298,64 +350,82 @@ class ZohoDeskAdapter:
             updated_at=now,
         )
 
-        with get_session() as session:
-            session.add(db_ticket)
-            # commit happens automatically when context manager exits
-
+        db_ticket = await ticket_repo.save_ticket(session, ticket_schema)
         logger.info("Ticket %s saved to database", db_ticket.ticket_id)
         return db_ticket
 
-    def get_ticket(self, ticket_id: str) -> dict:
+    async def get_ticket(self, ticket_id: str, session=None) -> dict:
         """
         Retrieves an existing ticket by its Zoho ticket ID.
 
-        First tries Zoho API, then falls back to local database if Zoho fails.
-        Also syncs the local database with Zoho's latest status.
+        First tries Zoho API, then falls back to local database if Zoho fails
+        and a session is provided. Also syncs the local database with Zoho's
+        latest status when both are available.
+
+        Args:
+            ticket_id: The Zoho ticket ID
+            session: Optional AsyncSession for database fallback/sync
+
+        Returns the ticket data as a dictionary.
         """
-        response = self._request("GET", f"{self.base_url}/tickets/{ticket_id}")
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await self._request("GET", f"{self.base_url}/tickets/{ticket_id}", client)
 
-        if response.status_code == 404:
-            # Try local database as fallback
-            db_ticket = self._get_ticket_from_db(ticket_id)
-            if db_ticket:
-                return db_ticket.to_dict()
-            raise ZohoAdapterError(f"Ticket {ticket_id} not found.")
+            if response.status_code == 404:
+                # Try local database as fallback
+                if session is not None:
+                    db_ticket = await ticket_repo.get_ticket(session, ticket_id)
+                    if db_ticket:
+                        return self._ticket_table_to_dict(db_ticket)
+                raise ZohoAdapterError(f"Ticket {ticket_id} not found.")
 
-        if response.status_code != 200:
-            raise ZohoAdapterError(
-                f"Ticket retrieval failed (status {response.status_code}): {response.text}"
-            )
+            if response.status_code != 200:
+                raise ZohoAdapterError(
+                    f"Ticket retrieval failed (status {response.status_code}): {response.text}"
+                )
 
-        zoho_data = response.json()
+            zoho_data = response.json()
 
-        # Sync status to local database
-        self._update_ticket_in_db(ticket_id, zoho_data)
+        # Sync status to local database if session provided
+        if session is not None:
+            await self._update_ticket_in_db(ticket_id, zoho_data, session)
 
         return zoho_data
 
-    def _get_ticket_from_db(self, ticket_id: str) -> Ticket | None:
-        """Retrieves a ticket from the local database."""
-        with get_session() as session:
-            return session.query(Ticket).filter(Ticket.ticket_id == ticket_id).first()
-
-    def _update_ticket_in_db(self, ticket_id: str, zoho_data: dict) -> None:
+    async def _update_ticket_in_db(self, ticket_id: str, zoho_data: dict, session) -> None:
         """Updates local database ticket with latest Zoho status."""
-        with get_session() as session:
-            db_ticket = session.query(Ticket).filter(Ticket.ticket_id == ticket_id).first()
-            if db_ticket:
-                db_ticket.status = zoho_data.get("status", db_ticket.status)
-                db_ticket.updated_at = datetime.now(timezone.utc)
-                logger.debug("Ticket %s status synced from Zoho", ticket_id)
+        db_ticket = await ticket_repo.get_ticket(session, ticket_id)
+        if db_ticket:
+            new_status = zoho_data.get("status", db_ticket.status)
+            await ticket_repo.set_ticket_status(session, ticket_id, new_status)
+            logger.debug("Ticket %s status synced from Zoho", ticket_id)
 
-    def get_ticket_from_db_only(self, ticket_id: str) -> dict | None:
+    async def get_ticket_from_db_only(self, ticket_id: str, session) -> dict | None:
         """
         Retrieves a ticket from the local database only (no Zoho API call).
 
         Useful for quick lookups when Zoho availability is not required.
         """
-        db_ticket = self._get_ticket_from_db(ticket_id)
-        return db_ticket.to_dict() if db_ticket else None
+        db_ticket = await ticket_repo.get_ticket(session, ticket_id)
+        return self._ticket_table_to_dict(db_ticket) if db_ticket else None
+
+    def _ticket_table_to_dict(self, ticket: TicketTable) -> dict:
+        """Converts a TicketTable instance to a dictionary."""
+        return {
+            "id": ticket.ticket_id,
+            "ticket_id": ticket.ticket_id,
+            "user_national_id": ticket.user_national_id,
+            "category": ticket.category,
+            "subject": ticket.subject,
+            "content": ticket.content,
+            "status": ticket.status,
+            "source": ticket.source,
+            "program_name": ticket.program_name,
+            "opened_at": ticket.opened_at.isoformat() if ticket.opened_at else None,
+            "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
+        }
 
 
-# Module-level singleton, mirroring the pattern used for zoho_auth
-zoho_desk = ZohoDeskAdapter()
+def get_zoho_desk_adapter() -> ZohoDeskAdapter:
+    """Factory function to create a ZohoDeskAdapter instance."""
+    return ZohoDeskAdapter()

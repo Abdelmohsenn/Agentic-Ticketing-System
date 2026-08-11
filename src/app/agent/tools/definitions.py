@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 
-from app.ticketing import zoho_desk, TicketRequest, ZohoAdapterError
+from app.ticketing import get_zoho_desk_adapter, TicketRequest, ZohoAdapterError
 
 logger = logging.getLogger(__name__)
 
@@ -154,12 +154,16 @@ class ToolExecutionError(Exception):
     """Raised when a tool call fails to execute."""
 
 
-def handle_create_ticket(arguments: dict) -> dict:
+async def handle_create_ticket(arguments: dict, session=None) -> dict:
     """
     Creates a ticket in Zoho Desk and saves it to the local database.
 
     Arguments from the LLM are mapped to a TicketRequest and passed to
     the Zoho adapter.
+
+    Args:
+        arguments: Tool arguments from the LLM
+        session: Optional AsyncSession for database persistence
     """
     try:
         ticket_request = TicketRequest(
@@ -174,7 +178,8 @@ def handle_create_ticket(arguments: dict) -> dict:
             channel=arguments.get("channel", "web"),
         )
 
-        result = zoho_desk.create_ticket(ticket_request)
+        adapter = get_zoho_desk_adapter()
+        result = await adapter.create_ticket(ticket_request, session=session)
 
         logger.info(
             "Ticket created: %s (subject: %s)",
@@ -197,16 +202,21 @@ def handle_create_ticket(arguments: dict) -> dict:
         raise ToolExecutionError(f"Missing required field: {e}") from e
 
 
-def handle_get_ticket(arguments: dict) -> dict:
+async def handle_get_ticket(arguments: dict, session=None) -> dict:
     """
     Retrieves a ticket from Zoho Desk (with local database fallback).
+
+    Args:
+        arguments: Tool arguments from the LLM
+        session: Optional AsyncSession for database fallback
     """
     ticket_id = arguments.get("ticket_id")
     if not ticket_id:
         raise ToolExecutionError("ticket_id is required.")
 
     try:
-        result = zoho_desk.get_ticket(ticket_id)
+        adapter = get_zoho_desk_adapter()
+        result = await adapter.get_ticket(ticket_id, session=session)
 
         return {
             "success": True,
@@ -231,13 +241,18 @@ TOOL_HANDLERS = {
 }
 
 
-def execute_tool_call(name: str, arguments: dict) -> dict:
+async def execute_tool_call(name: str, arguments: dict, session=None) -> dict:
     """
     Single entry point for running any tool call the LLM produced.
     Raises ToolExecutionError on failure — caller (main agent loop) decides
     how to surface that back to the model/user.
+
+    Args:
+        name: The tool name to execute
+        arguments: The arguments dict from the LLM
+        session: Optional AsyncSession for database operations
     """
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         raise ToolExecutionError(f"Unknown tool: {name}")
-    return handler(arguments)
+    return await handler(arguments, session=session)
