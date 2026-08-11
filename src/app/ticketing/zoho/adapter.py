@@ -317,11 +317,68 @@ class ZohoDeskAdapter:
 
             zoho_data = response.json()
 
-        # Save ticket to local database if session provided
+        # Mirror the ticket locally so `get_tickets_from_db` has history to read.
+  
         if session is not None:
-            await self._save_ticket_to_db(zoho_data, ticket, session)
+            try:
+                await self._save_ticket_to_db(zoho_data, ticket, session)
+            except Exception:
+                logger.exception(
+                    "Zoho ticket %s was created but could not be saved locally; "
+                    "it will be missing from ticket history",
+                    zoho_data.get("id") or zoho_data.get("ticketNumber"),
+                )
 
         return zoho_data
+
+    async def _ensure_user_exists(self, ticket_request: TicketRequest, session) -> None:
+        """
+        this function checks if a user with the given national_id exists in the database.
+        If not, it creates a new user record using the provided ticket_request data.
+        """
+        from app.repositories import users as user_repo
+        from app.repositories.errors import DuplicateUserError
+
+        national_id = ticket_request.personal_id
+        if not national_id:
+            return
+
+        existing = await user_repo.get_user(session, national_id)
+        if existing is not None:
+            return
+
+        # UserTable stores the name in two NOT NULL columns; applicants give one
+        # string. Split on the first space and keep the remainder as the surname.
+        full_name = (ticket_request.contact_name or "").strip()
+        first_name, _, last_name = full_name.partition(" ")
+        first_name = (first_name or "Unknown")[:50]
+        last_name = (last_name.strip() or "-")[:50]
+
+        try:
+            await user_repo.create_user(
+                session,
+                national_id=national_id,
+                first_name=first_name,
+                last_name=last_name,
+                mobile_no=(ticket_request.phone or "")[:15],
+            )
+            logger.info("Created user record for national_id %s", national_id)
+        except DuplicateUserError:
+            # mobile_no is unique, so a shared or re-used phone number lands here
+            # even though the national_id is new. The ticket still needs a user
+            # row, so retry without the phone rather than dropping the ticket.
+            logger.warning(
+                "Phone %r already belongs to another user; creating %s without it",
+                ticket_request.phone,
+                national_id,
+            )
+            await user_repo.create_user(
+                session,
+                national_id=national_id,
+                first_name=first_name,
+                last_name=last_name,
+                mobile_no="",
+            )
 
     async def _save_ticket_to_db(
         self,
@@ -336,6 +393,13 @@ class ZohoDeskAdapter:
         ticket repository.
         """
         now = datetime.now(timezone.utc)
+
+        # tickets.user_national_id is a foreign key into users, so an applicant
+        # filing their first ticket has nothing to point at. They have already
+        # given us everything a user row needs, so create it rather than losing
+        # the ticket.
+        if ticket_request.personal_id:
+            await self._ensure_user_exists(ticket_request, session)
 
         ticket_schema = Ticket(
             ticket_id=str(zoho_data.get("id") or zoho_data.get("ticketNumber")),
