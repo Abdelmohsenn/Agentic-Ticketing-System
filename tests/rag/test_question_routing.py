@@ -1,8 +1,8 @@
 """Question routing — how a question is narrowed to a track and section.
 
-`main.py` scopes retrieval by matching the question against known track names
-and a fixed keyword table, instead of trusting cosine ranking. That is a
-reasonable call (the comment in main.py explains sections score within a few
+Retrieval is scoped by matching the question against known track names and a
+fixed keyword table, instead of trusting cosine ranking. That is a reasonable
+call (the comment in question_routing.py explains sections score within a few
 hundredths of each other), but it is plain substring matching, and substring
 matching misfires in ways that are invisible at runtime: a wrong filter returns
 confidently wrong chunks rather than an error.
@@ -18,7 +18,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.rag.models import Document
 from app.rag.retrieval.pgvector import PgVectorRetriever
-from main import SECTION_KEYWORDS, _detect_section_filter, _detect_track_filter
+from app.rag.retrieval.question_routing import (
+    SECTION_KEYWORDS,
+    detect_section_filter,
+    detect_track_filter,
+)
 from tests.helpers import make_chunk, make_vector
 
 # "when does the application start?" / "what is the programme duration?"
@@ -41,7 +45,7 @@ async def seed_tracks(session: AsyncSession, document: Document, tracks: list[st
 
 
 # ---------------------------------------------------------------------------
-# _detect_section_filter
+# detect_section_filter
 # ---------------------------------------------------------------------------
 
 
@@ -58,22 +62,22 @@ async def seed_tracks(session: AsyncSession, document: Document, tracks: list[st
     ],
 )
 def test_recognised_phrasings_route_to_their_section(question: str, expected: str) -> None:
-    assert _detect_section_filter(question) == expected
+    assert detect_section_filter(question) == expected
 
 
 def test_matching_is_case_insensitive() -> None:
-    assert _detect_section_filter("OVERVIEW of the track") == "Track Overview"
-    assert _detect_section_filter("CURRICULUM") == "Program Content"
+    assert detect_section_filter("OVERVIEW of the track") == "Track Overview"
+    assert detect_section_filter("CURRICULUM") == "Program Content"
 
 
 def test_unrelated_question_selects_no_section() -> None:
     """No match must mean no filter — inventing one would scope retrieval to
     the wrong slice of the knowledge base."""
-    assert _detect_section_filter("Who is the director of the institute?") is None
+    assert detect_section_filter("Who is the director of the institute?") is None
 
 
 def test_empty_question_selects_no_section() -> None:
-    assert _detect_section_filter("") is None
+    assert detect_section_filter("") is None
 
 
 @pytest.mark.parametrize("question", [ARABIC_WHEN, ARABIC_DURATION])
@@ -82,7 +86,7 @@ def test_arabic_questions_never_match_a_section(question: str) -> None:
     is a permanent no-op for Arabic — which is most of this knowledge base and
     most of the expected traffic. The feature silently does nothing for the
     primary language rather than failing visibly."""
-    assert _detect_section_filter(question) is None
+    assert detect_section_filter(question) is None
 
 
 def test_the_word_example_is_misread_as_an_exam_question() -> None:
@@ -90,7 +94,7 @@ def test_the_word_example_is_misread_as_an_exam_question() -> None:
     containing "example" is routed to Selection Process and retrieval is
     scoped to interview/admission chunks. The user gets a confident answer
     from entirely the wrong section."""
-    assert _detect_section_filter("Can you give an example?") == "Selection Process"
+    assert detect_section_filter("Can you give an example?") == "Selection Process"
 
 
 def test_first_key_in_the_table_wins_when_two_sections_match() -> None:
@@ -105,7 +109,7 @@ def test_first_key_in_the_table_wins_when_two_sections_match() -> None:
     assert list(SECTION_KEYWORDS).index("Selection Process") < list(SECTION_KEYWORDS).index(
         "Program Details"
     )
-    assert _detect_section_filter(question) == "Selection Process"
+    assert detect_section_filter(question) == "Selection Process"
 
 
 def test_every_section_name_is_reachable() -> None:
@@ -113,11 +117,11 @@ def test_every_section_name_is_reachable() -> None:
     entry, can never be selected — dead configuration that looks live."""
     for section, keywords in SECTION_KEYWORDS.items():
         assert keywords, f"{section} has no keywords"
-        assert _detect_section_filter(keywords[0]) is not None
+        assert detect_section_filter(keywords[0]) is not None
 
 
 # ---------------------------------------------------------------------------
-# _detect_track_filter
+# detect_track_filter
 # ---------------------------------------------------------------------------
 
 
@@ -127,7 +131,7 @@ async def test_track_named_in_the_question_is_selected(
     await seed_tracks(session, document, ["Backend", "Frontend", "Data Science"])
     retriever = PgVectorRetriever(session)
 
-    result = await _detect_track_filter(retriever, "What does the Backend track cover?")
+    result = await detect_track_filter(retriever, "What does the Backend track cover?")
 
     assert result == {"track": "Backend"}
 
@@ -138,7 +142,7 @@ async def test_matching_is_case_insensitive_for_tracks(
     await seed_tracks(session, document, ["Data Science"])
     retriever = PgVectorRetriever(session)
 
-    assert await _detect_track_filter(retriever, "tell me about DATA SCIENCE") == {
+    assert await detect_track_filter(retriever, "tell me about DATA SCIENCE") == {
         "track": "Data Science"
     }
 
@@ -151,7 +155,7 @@ async def test_longest_match_wins_when_track_names_overlap(
     await seed_tracks(session, document, ["Data", "Data Science"])
     retriever = PgVectorRetriever(session)
 
-    result = await _detect_track_filter(retriever, "tell me about Data Science")
+    result = await detect_track_filter(retriever, "tell me about Data Science")
 
     assert result == {"track": "Data Science"}
 
@@ -162,7 +166,7 @@ async def test_no_track_mentioned_selects_no_filter(
     await seed_tracks(session, document, ["Backend", "Frontend"])
     retriever = PgVectorRetriever(session)
 
-    assert await _detect_track_filter(retriever, "When do applications open?") is None
+    assert await detect_track_filter(retriever, "When do applications open?") is None
 
 
 async def test_empty_knowledge_base_selects_no_filter(session: AsyncSession) -> None:
@@ -170,7 +174,7 @@ async def test_empty_knowledge_base_selects_no_filter(session: AsyncSession) -> 
     rather than raising."""
     retriever = PgVectorRetriever(session)
 
-    assert await _detect_track_filter(retriever, "Backend track") is None
+    assert await detect_track_filter(retriever, "Backend track") is None
 
 
 async def test_a_short_track_name_matches_inside_unrelated_words(
@@ -183,8 +187,8 @@ async def test_a_short_track_name_matches_inside_unrelated_words(
     await seed_tracks(session, document, ["AI", "Backend"])
     retriever = PgVectorRetriever(session)
 
-    assert await _detect_track_filter(retriever, "what is your email?") == {"track": "AI"}
-    assert await _detect_track_filter(retriever, "is it available?") == {"track": "AI"}
+    assert await detect_track_filter(retriever, "what is your email?") == {"track": "AI"}
+    assert await detect_track_filter(retriever, "is it available?") == {"track": "AI"}
 
 
 async def test_chunks_without_a_track_key_are_ignored(
@@ -203,4 +207,4 @@ async def test_chunks_without_a_track_key_are_ignored(
     await session.flush()
     retriever = PgVectorRetriever(session)
 
-    assert await _detect_track_filter(retriever, "application") is None
+    assert await detect_track_filter(retriever, "application") is None

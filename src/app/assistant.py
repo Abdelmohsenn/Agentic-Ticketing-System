@@ -44,7 +44,7 @@ class ITI_Assistant:
 
         content = question if not context else f"Context:\n{context}\n\nQuestion:\n{question}"
 
-        response = self._agent.invoke(
+        response = await self._agent.ainvoke(
             {"messages": [{"role": "user", "content": content}]},
             config={"configurable": {"thread_id": session_id}},
         )

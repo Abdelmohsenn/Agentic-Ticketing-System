@@ -284,8 +284,11 @@ get_tickets_from_db_tool = StructuredTool.from_function(
 )
 
 # List of tools for the agent
-tools = [create_ticket_tool, get_ticket_from_zoho_tool, get_tickets_from_db_tool]
+tools = [create_ticket_tool, get_tickets_from_db_tool]
 
+# tools = [create_ticket_tool, get_ticket_from_zoho_tool, get_tickets_from_db_tool]
+# tools = [get_tickets_from_db_tool]
+# tools =[]
 
 # ----------------------------------------------------------------------
 # Legacy handlers for backward compatibility with execute_tool_call

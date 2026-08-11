@@ -14,6 +14,8 @@ rag_gate_prompt: |
 
   When in doubt, answer YES.
 
+  NEVER answer YES in the following cases:
+  - The message is about the ticketing system itself (e.g. "how do I submit a ticket?", "what's the status of my ticket?").
   The message may be written in English, Arabic. Classify
   the same way regardless of language.
 
