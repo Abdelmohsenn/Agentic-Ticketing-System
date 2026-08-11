@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     # (see Assistant), since a cheaper/faster model is usually fine for a YES/NO gate.
     rag_gate_model_name: str | None = Field(default=None, alias="RAG_GATE_MODEL_NAME")
 
+    # Model used to normalize free-text ticket details into schema-exact enum
+    # values. Falls back to the RAG-gate model, then llm_model — extraction is
+    # a similarly small job, so the same cheap model usually suffices.
+    extractor_model_name: str | None = Field(default=None, alias="EXTRACTOR_MODEL_NAME")
+
     # --- Messenger ---
     fb_page_access_token: str | None = Field(default=None, alias="FB_PAGE_ACCESS_TOKEN")
     fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")

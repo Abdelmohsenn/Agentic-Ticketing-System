@@ -15,15 +15,23 @@ module.
 from __future__ import annotations
 
 import logging
+import re
 from enum import Enum
-from typing import Optional
+from typing import Optional, Union
 
 from langchain_core.tools import StructuredTool
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.ticketing import get_zoho_desk_adapter, TicketRequest, ZohoAdapterError
 from app.repositories import tickets as ticket_repo
 from app.core.db import create_engine, create_session_factory
+from app.agent.tools.normalizer import (
+    normalize_classification,
+    normalize_email,
+    normalize_national_id,
+    normalize_phone,
+    normalize_program_name,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -97,6 +105,39 @@ class CreateTicketInput(BaseModel):
     personal_id: Optional[str] = Field(default=None, description="Applicant's national/personal ID (14 digits), if provided.")
     channel: Channel = Field(default=Channel.WEB, description="Source channel of the ticket.")
 
+    # Near-miss enum values ("Intensive code camp", "مشكلة في الامتحان") would
+    # otherwise fail validation and, on providers that check tool arguments
+    # server-side, take down the whole request. Normalize before Pydantic's
+    # own enum coercion runs.
+    @field_validator("program_name", mode="before")
+    @classmethod
+    def _normalize_program(cls, v):
+        if isinstance(v, str):
+            return normalize_program_name(v, ProgramName) or v
+        return v
+
+    @field_validator("classification", mode="before")
+    @classmethod
+    def _normalize_classification(cls, v):
+        if isinstance(v, str):
+            return normalize_classification(v, Classification) or v
+        return v
+
+    @field_validator("email", mode="before")
+    @classmethod
+    def _normalize_email(cls, v):
+        return normalize_email(v) if isinstance(v, str) else v
+
+    @field_validator("phone", mode="before")
+    @classmethod
+    def _normalize_phone(cls, v):
+        return normalize_phone(v) if isinstance(v, str) else v
+
+    @field_validator("personal_id", mode="before")
+    @classmethod
+    def _normalize_personal_id(cls, v):
+        return normalize_national_id(v) if isinstance(v, str) else v
+
 
 class GetTicketFromZohoInput(BaseModel):
     ticket_id: str = Field(description="The Zoho Desk ticket ID to look up.")
@@ -105,7 +146,26 @@ class GetTicketFromZohoInput(BaseModel):
 class GetTicketsFromDbInput(BaseModel):
     national_id: str = Field(description="The user's 14-digit national ID.")
     status: Optional[TicketStatus] = Field(default=None, description="Optional filter by ticket status.")
-    limit: int = Field(default=10, description="Maximum number of tickets to return (default 10).")
+    # Typed as str|int because some providers (Groq) validate tool arguments
+    # against this schema and reject the call outright when the model emits
+    # "10" instead of 10. Accepting both and coercing keeps a formatting slip
+    # from failing the whole request.
+    limit: Union[int, str] = Field(default=10, description="Maximum number of tickets to return (default 10).")
+
+    @field_validator("limit", mode="before")
+    @classmethod
+    def _coerce_limit(cls, v):
+        if isinstance(v, str):
+            try:
+                return int(v.strip())
+            except ValueError:
+                return 10
+        return v
+
+    @field_validator("national_id", mode="before")
+    @classmethod
+    def _normalize_national_id(cls, v):
+        return normalize_national_id(v) if isinstance(v, str) else v
 
 
 
@@ -117,6 +177,91 @@ class GetTicketsFromDbInput(BaseModel):
 
 class ToolExecutionError(Exception):
     """Raised when a tool call fails to execute."""
+
+
+# ----------------------------------------------------------------------
+# Placeholder guard
+
+_PLACEHOLDER_VALUES = {
+    "n/a", "na", "none", "null", "nil", "unknown", "not provided",
+    "not specified", "not given", "missing", "tbd", "todo", "string",
+    "example", "test", "-", "--", "...",
+    "user@example.com", "example@example.com", "test@test.com",
+    "email@example.com", "john.doe@example.com",
+    "john doe", "jane doe", "full name", "your name",
+}
+
+# Catches the "user's email" / "the applicant's phone number" family, where
+# the model echoes the field's own description back as its value.
+_PLACEHOLDER_PATTERN = re.compile(
+    r"^(the\s+)?(user|applicant|customer|client)('s|s'|s)?\s+"
+    r"(full\s+|first\s+|last\s+)?"
+    r"(name|email|e-mail|phone|number|phone\s+number|national\s+id|"
+    r"id|personal\s+id|program|program\s+name)$",
+    re.IGNORECASE,
+)
+
+# Bare field labels used as the value, e.g. "program name", "national id".
+_FIELD_LABEL_VALUES = {
+    "name", "contact name", "full name", "email", "email address",
+    "phone", "phone number", "national id", "personal id", "id",
+    "program", "program name", "subject", "description",
+}
+
+
+def _is_placeholder(value: Optional[str]) -> bool:
+    """True when the value is empty, a known filler, or an echoed field label."""
+    if value is None:
+        return True
+
+    v = value.strip()
+    if not v:
+        return True
+
+    lowered = v.lower().rstrip(".")
+    if lowered in _PLACEHOLDER_VALUES or lowered in _FIELD_LABEL_VALUES:
+        return True
+    if _PLACEHOLDER_PATTERN.match(lowered):
+        return True
+
+    # Repeated-digit filler: 0000000000, 11111111111111, etc.
+    digits = re.sub(r"\D", "", v)
+    if len(digits) >= 6 and len(set(digits)) == 1:
+        return True
+
+    return False
+
+
+_EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
+
+
+def _validate_ticket_input(
+    contact_name: str,
+    email: str,
+    phone: str,
+    description: str,
+    personal_id: Optional[str],
+) -> list[str]:
+    """Returns a list of field names the model did not genuinely collect."""
+    problems: list[str] = []
+
+    for field, value in (
+        ("contact_name", contact_name),
+        ("email", email),
+        ("phone", phone),
+        ("description", description),
+    ):
+        if _is_placeholder(value):
+            problems.append(field)
+
+    # personal_id is Optional in the schema, but when supplied it must be real.
+    if personal_id is not None and _is_placeholder(personal_id):
+        problems.append("personal_id")
+
+    if "email" not in problems and not _EMAIL_PATTERN.match(email.strip()):
+        problems.append("email")
+
+    return problems
 
 
 async def _create_ticket_impl(
@@ -133,6 +278,22 @@ async def _create_ticket_impl(
     """
     Creates a ticket in Zoho Desk and saves it to the local database.
     """
+    missing = _validate_ticket_input(
+        contact_name=contact_name,
+        email=email,
+        phone=phone,
+        description=description,
+        personal_id=personal_id,
+    )
+    if missing:
+        logger.warning("Blocked create_ticket with fabricated fields: %s", missing)
+        return (
+            "TICKET NOT CREATED. These fields were not supplied by the user: "
+            f"{', '.join(missing)}. Do not guess or invent them. Ask the user "
+            "for these values in your reply, send that message, and wait for "
+            "their answer before calling this tool again."
+        )
+
     try:
         ticket_request = TicketRequest(
             contact_name=contact_name,
@@ -168,7 +329,7 @@ async def _create_ticket_impl(
         logger.error("Ticket creation failed: %s", e)
         return f"Failed to create ticket: {e}"
     except Exception as e:
-        logger.error("Unexpected error creating ticket: %s", e)
+        logger.error("Unexpected error creating ticket: %s", e, exc_info=True)
         return f"Failed to create ticket: {e}"
 
 
@@ -207,11 +368,17 @@ async def _get_ticket_from_zoho_impl(ticket_id: str) -> str:
 async def _get_tickets_from_db_impl(
     national_id: str,
     status: Optional[TicketStatus] = None,
-    limit: int = 10,
+    limit: Union[int, str] = 10,
 ) -> str:
     """
     Retrieves all tickets for a user from the local database.
     """
+    if isinstance(limit, str):
+        try:
+            limit = int(limit.strip())
+        except ValueError:
+            limit = 10
+
     try:
         async with _session_factory() as session:
             status_value = status.value if status else None
@@ -237,7 +404,7 @@ async def _get_tickets_from_db_impl(
         return "\n".join(lines)
 
     except Exception as e:
-        logger.error("Failed to retrieve tickets for user %s: %s", national_id, e)
+        logger.error("Failed to retrieve tickets for user %s: %s", national_id, e, exc_info=True)
         return f"Failed to retrieve user tickets: {e}"
 
 
