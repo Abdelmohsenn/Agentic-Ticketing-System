@@ -47,10 +47,10 @@ logger = logging.getLogger(__name__)
 # say next; "no tickets found" would read as an answer and get relayed as one.
 _NOT_VERIFIED = (
     "REFUSED: this conversation is not verified for national ID {national_id}. "
-    "No ticket data was read. Do not state, guess, or imply anything about "
-    "this person's tickets. Tell the user you must verify their identity "
-    "first, ask for the email address on their ITI record, then call "
-    "request_otp."
+    "Nothing was read or created. Do not state, guess, or imply anything about "
+    "this person's tickets. Tell the user their identity must be verified "
+    "first, then call request_otp with their national ID. Do NOT ask them for "
+    "an email address, request_otp uses the one already on their record."
 )
 
 
@@ -116,7 +116,9 @@ class CreateTicketInput(BaseModel):
     description: str = Field(description="The full issue, in the applicant's own words.")
     program_name: ProgramName = Field(description="Which ITI program this relates to.")
     classification: Classification = Field(description="The ticket category, matching ITI's exact classification list.")
-    personal_id: Optional[str] = Field(default=None, description="Applicant's national/personal ID (14 digits), if provided.")
+    # Required, not optional. The verification gate is keyed on this id, so an
+    # optional one could be omitted to skip the gate entirely.
+    personal_id: str = Field(description="Applicant's national/personal ID (14 digits).")
     channel: Channel = Field(default=Channel.WEB, description="Source channel of the ticket.")
 
     # Near-miss enum values ("Intensive code camp", "مشكلة في الامتحان") would
@@ -264,13 +266,10 @@ def _validate_ticket_input(
         ("email", email),
         ("phone", phone),
         ("description", description),
+        ("personal_id", personal_id),
     ):
         if _is_placeholder(value):
             problems.append(field)
-
-    # personal_id is Optional in the schema, but when supplied it must be real.
-    if personal_id is not None and _is_placeholder(personal_id):
-        problems.append("personal_id")
 
     if "email" not in problems and not _EMAIL_PATTERN.match(email.strip()):
         problems.append("email")
@@ -286,11 +285,17 @@ async def _create_ticket_impl(
     description: str,
     program_name: ProgramName,
     classification: Classification,
-    personal_id: Optional[str] = None,
+    personal_id: str,
     channel: Channel = Channel.WEB,
+    # Injected by LangChain. Must be annotated exactly `RunnableConfig`.
+    config: RunnableConfig = None,
 ) -> str:
     """
     Creates a ticket in Zoho Desk and saves it to the local database.
+
+    Refuses unless this conversation has verified the national id being used.
+    Opening a ticket in someone else's name is as damaging as reading their
+    tickets, so it sits behind the same gate.
     """
     missing = _validate_ticket_input(
         contact_name=contact_name,
@@ -307,6 +312,18 @@ async def _create_ticket_impl(
             "for these values in your reply, send that message, and wait for "
             "their answer before calling this tool again."
         )
+
+    thread_id = thread_id_from(config)
+    if thread_id is None:
+        logger.error("create_ticket called with no thread_id in config")
+        return _NOT_VERIFIED.format(national_id=personal_id)
+
+    async with _session_factory() as session:
+        if not await otp_service.is_verified(
+            session, thread_id=thread_id, national_id=personal_id
+        ):
+            logger.info("create_ticket refused, chat not verified")
+            return _NOT_VERIFIED.format(national_id=personal_id)
 
     try:
         ticket_request = TicketRequest(
@@ -456,7 +473,9 @@ create_ticket_tool = StructuredTool.from_function(
         "an ITI staff member (e.g. password reset, track change, exam or "
         "interview postponement, certificate request). Only call this after "
         "confirming the classification with the user and collecting all "
-        "required fields — do not guess or fabricate any field value."
+        "required fields — do not guess or fabricate any field value. The "
+        "chat must already be verified for this national ID, so call "
+        "request_otp and verify_otp first if it is not."
     ),
     args_schema=CreateTicketInput,
 )
@@ -504,8 +523,13 @@ tools = [
 # Legacy handlers for backward compatibility with execute_tool_call
 # ----------------------------------------------------------------------
 
-async def handle_create_ticket(arguments: dict, session=None) -> dict:
-    """Legacy handler for create_ticket."""
+async def handle_create_ticket(arguments: dict, session=None, config=None) -> dict:
+    """Legacy handler for create_ticket.
+
+    `config` must carry configurable.thread_id or the call is refused, the same
+    as the tool itself. This is a second door into the same function and must
+    not be a way around the gate.
+    """
     result_str = await _create_ticket_impl(
         contact_name=arguments["contact_name"],
         email=arguments["email"],
@@ -516,12 +540,19 @@ async def handle_create_ticket(arguments: dict, session=None) -> dict:
         classification=Classification(arguments["classification"]),
         personal_id=arguments.get("personal_id"),
         channel=Channel(arguments.get("channel", "web")),
+        config=config,
     )
     return {"success": "Failed" not in result_str, "message": result_str}
 
 
-async def handle_get_ticket_from_zoho(arguments: dict, session=None) -> dict:
-    """Legacy handler for get_ticket_from_zoho."""
+async def handle_get_ticket_from_zoho(arguments: dict, session=None, config=None) -> dict:
+    """Legacy handler for get_ticket_from_zoho.
+
+    Takes `config` only so the dispatch table can call every handler the same
+    way. This tool is keyed on a ticket id, not a national id, so there is no
+    identity to check against. It is not registered in `tools`, so the model
+    cannot reach it. Gate it before enabling it.
+    """
     result_str = await _get_ticket_from_zoho_impl(arguments["ticket_id"])
     return {"success": "Failed" not in result_str, "message": result_str}
 
@@ -551,7 +582,7 @@ TOOL_HANDLERS = {
 }
 
 
-async def execute_tool_call(name: str, arguments: dict, session=None) -> dict:
+async def execute_tool_call(name: str, arguments: dict, session=None, config=None) -> dict:
     """
     Single entry point for running any tool call the LLM produced.
     Raises ToolExecutionError on failure — caller (main agent loop) decides
@@ -561,8 +592,10 @@ async def execute_tool_call(name: str, arguments: dict, session=None) -> dict:
         name: The tool name to execute
         arguments: The arguments dict from the LLM
         session: Optional AsyncSession for database operations (ignored, session is managed internally)
+        config: Runtime config carrying configurable.thread_id. Gated tools
+            refuse without it, so pass it through or they will not run.
     """
     handler = TOOL_HANDLERS.get(name)
     if handler is None:
         raise ToolExecutionError(f"Unknown tool: {name}")
-    return await handler(arguments, session=session)
+    return await handler(arguments, session=session, config=config)

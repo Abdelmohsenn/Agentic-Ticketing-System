@@ -2,11 +2,18 @@
 
 The flow this exists for:
 
-    1. Someone claims a national id and asks about "my tickets".
-    2. We check the email they give matches the one on that record, and mail a
-       code to it.
+    1. Someone claims a national id and asks about their tickets, or asks to
+       open one.
+    2. If that id is on file we mail a code to the address we already hold for
+       it. We never ask which email to use. The whole point is that the address
+       comes from our records, not from the person claiming the identity.
     3. They paste the code back. If it matches we mark the chat verified.
-    4. Ticket tools refuse to answer until the chat is verified.
+    4. Ticket tools refuse to act until the chat is verified.
+
+We tell the truth about whether an id is on file, and we never claim a code was
+sent when none was. That does let someone probe ids to learn which are real,
+which is a deliberate trade: the alternative was telling a legitimate user with
+a typo that a code was on its way, and leaving them waiting for nothing.
 
 Every rule lives here. The repository stores rows, this module decides what
 they mean. Both entry points return a result object rather than raising,
@@ -33,11 +40,11 @@ from app.repositories import users as user_repo
 
 logger = logging.getLogger(__name__)
 
-# One message for "no such id", "no email on file" and "wrong email". Telling
-# them apart would let someone feed us national ids and learn which are real.
-_GENERIC_REFUSAL = (
-    "If those details match our records, a verification code has been sent to "
-    "the email we have on file."
+_NO_RECORD = "This national ID has no record with us."
+
+_NO_EMAIL_ON_FILE = (
+    "We have a record for this ID but no email address on it, so we cannot "
+    "send a verification code. Please contact ITI support."
 )
 
 
@@ -63,12 +70,10 @@ def generate_code(length: int | None = None) -> str:
 class RequestOutcome(str, Enum):
     SENT = "sent"
     COOLDOWN = "cooldown"
+    DAILY_CAP = "daily_cap"
     SEND_FAILED = "send_failed"
-    # All three are reported to the user identically, and kept apart here only
-    # so the logs and the tests can tell what really happened.
     UNKNOWN_USER = "unknown_user"
     NO_EMAIL_ON_FILE = "no_email_on_file"
-    EMAIL_MISMATCH = "email_mismatch"
 
 
 @dataclass(frozen=True)
@@ -112,31 +117,25 @@ async def request_otp(
     session: AsyncSession,
     *,
     national_id: str,
-    claimed_email: str,
     now: datetime | None = None,
 ) -> RequestResult:
-    """Mail a fresh code, if the claimed email matches the record.
+    """Mail a fresh code to the address already on that national id's record.
 
-    Asking for the email is what makes this worth anything. A national id alone
-    is guessable and often known to other people. Requiring both means an
-    attacker needs two facts, and the code still lands in the real owner's inbox
-    rather than theirs.
+    The caller never supplies the address. If it did, an impostor would simply
+    give their own, receive the code, and pass. Verification only means anything
+    when the destination comes from a source the claimant does not control.
     """
     settings = get_settings()
     now = now or _utc_now()
 
     user = await user_repo.get_user(session, national_id)
     if user is None:
-        logger.info("OTP requested for unknown national id")
-        return RequestResult(RequestOutcome.UNKNOWN_USER, _GENERIC_REFUSAL)
+        logger.info("OTP requested for a national id with no record")
+        return RequestResult(RequestOutcome.UNKNOWN_USER, _NO_RECORD)
 
     if not user.email:
         logger.warning("OTP requested for %s but no email is on file", national_id)
-        return RequestResult(RequestOutcome.NO_EMAIL_ON_FILE, _GENERIC_REFUSAL)
-
-    if not _emails_match(user.email, claimed_email):
-        logger.info("OTP requested for %s with a mismatched email", national_id)
-        return RequestResult(RequestOutcome.EMAIL_MISMATCH, _GENERIC_REFUSAL)
+        return RequestResult(RequestOutcome.NO_EMAIL_ON_FILE, _NO_EMAIL_ON_FILE)
 
     return await _issue_code(session, national_id=national_id, email=user.email, now=now, s=settings)
 
@@ -149,8 +148,14 @@ async def _issue_code(
     now: datetime,
     s,
 ) -> RequestResult:
-    """Cooldown, generate, store, send. Shared by the first send and the
-    automatic resend after an expiry."""
+    """Cooldown, daily cap, generate, store, send. Shared by the first send and
+    the automatic resend after an expiry.
+
+    Both limits matter more now that we no longer ask for the email. Anyone who
+    knows a national id can make us mail its owner, so without a cap we are a
+    free way to flood a stranger's inbox, and our Gmail account gets suspended
+    for it.
+    """
     previous = await otp_repo.get_latest_code(session, national_id)
     if previous is not None:
         waited = (now - previous.created_at).total_seconds()
@@ -162,6 +167,18 @@ async def _issue_code(
                 masked_email=mask_email(email),
                 retry_after_seconds=remaining,
             )
+
+    sent_today = await otp_repo.count_codes_since(
+        session, national_id, since=now - timedelta(days=1)
+    )
+    if sent_today >= s.otp_max_per_day:
+        logger.warning("OTP daily cap reached for %s", national_id)
+        return RequestResult(
+            RequestOutcome.DAILY_CAP,
+            "Too many verification codes have been requested for this ID today. "
+            "Please try again tomorrow, or contact ITI support.",
+            masked_email=mask_email(email),
+        )
 
     # Kill any older code first, so a resend does not leave two working codes.
     await otp_repo.invalidate_codes(session, national_id, at=now)
@@ -188,16 +205,11 @@ async def _issue_code(
 
     return RequestResult(
         RequestOutcome.SENT,
-        f"A {s.otp_length}-digit code has been sent to {mask_email(email)}. "
-        f"Please paste it here. It expires in {s.otp_ttl_minutes} minutes.",
+        f"A {s.otp_length}-digit code has been sent to the email associated with "
+        f"your records, {mask_email(email)}. Please paste it here. "
+        f"It expires in {s.otp_ttl_minutes} minutes.",
         masked_email=mask_email(email),
     )
-
-
-def _emails_match(on_file: str, claimed: str) -> bool:
-    """Case and whitespace insensitive. Nobody types their address the way it
-    was stored, and rejecting 'Nour@Example.com' would be a support ticket."""
-    return on_file.strip().casefold() == claimed.strip().casefold()
 
 
 # ---------------------------------------------------------------------------

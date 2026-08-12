@@ -83,6 +83,10 @@ class Settings(BaseSettings):
     # Minimum gap between two sends to one user. Stops someone using us to spam
     # a stranger's inbox, and protects the Gmail daily limit.
     otp_resend_cooldown_seconds: int = Field(default=60, alias="OTP_RESEND_COOLDOWN_SECONDS")
+    # Hard ceiling on codes per national id per day. We no longer ask for the
+    # email, so anyone who knows an id can make us mail its owner. The cooldown
+    # alone still allows ~1400 a day, well past Gmail's ~500 limit.
+    otp_max_per_day: int = Field(default=10, alias="OTP_MAX_PER_DAY")
     # How long a chat stays verified after a correct code.
     otp_verified_ttl_minutes: int = Field(default=30, alias="OTP_VERIFIED_TTL_MINUTES")
 

@@ -18,7 +18,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -113,6 +113,23 @@ async def get_latest_live_code(
         .limit(1)
     )
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def count_codes_since(session: AsyncSession, national_id: str, *, since: datetime) -> int:
+    """How many codes we have sent this user since the given moment.
+
+    Counts every code, used or not, because the cost being capped is the email
+    we sent, not whether anyone read it.
+    """
+    stmt = (
+        select(func.count())
+        .select_from(OtpCodeTable)
+        .where(
+            OtpCodeTable.user_national_id == national_id,
+            OtpCodeTable.created_at >= since,
+        )
+    )
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def record_attempt(session: AsyncSession, otp_id: int) -> int:

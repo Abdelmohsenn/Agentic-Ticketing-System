@@ -23,7 +23,7 @@ from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, field_validator
 
 from app.agent.tools._session import session_factory
-from app.agent.tools.normalizer import normalize_email, normalize_national_id
+from app.agent.tools.normalizer import normalize_national_id
 from app.auth import otp_service
 from app.core.db import session_scope
 
@@ -68,23 +68,14 @@ def thread_id_from(config: RunnableConfig | None) -> str | None:
 
 
 class RequestOtpInput(BaseModel):
+    # No email field on purpose. The address comes from our records. If the
+    # caller could name it, an impostor would give their own and pass.
     national_id: str = Field(description="The user's 14-digit national ID.")
-    email: str = Field(
-        description=(
-            "The email address the user says is on their ITI record. Ask the "
-            "user for it. Never guess it and never take it from earlier context."
-        )
-    )
 
     @field_validator("national_id", mode="before")
     @classmethod
     def _normalize_national_id(cls, v):
         return normalize_national_id(v) if isinstance(v, str) else v
-
-    @field_validator("email", mode="before")
-    @classmethod
-    def _normalize_email(cls, v):
-        return normalize_email(v) if isinstance(v, str) else v
 
 
 class VerifyOtpInput(BaseModel):
@@ -108,16 +99,14 @@ class VerifyOtpInput(BaseModel):
 # ----------------------------------------------------------------------
 
 
-async def _request_otp_impl(national_id: str, email: str) -> str:
-    """Mail a code, if the email matches the record.
+async def _request_otp_impl(national_id: str) -> str:
+    """Mail a code to the address already on this national id's record.
 
     No thread id needed: sending a code proves nothing on its own. Only
     verifying grants access, and that is where the thread matters.
     """
     async with _open_session() as session:
-        result = await otp_service.request_otp(
-            session, national_id=national_id, claimed_email=email
-        )
+        result = await otp_service.request_otp(session, national_id=national_id)
 
     logger.info("request_otp outcome=%s", result.outcome.value)
     return result.message
@@ -155,11 +144,12 @@ request_otp_tool = StructuredTool.from_function(
     coroutine=_request_otp_impl,
     name="request_otp",
     description=(
-        "Sends a one-time verification code to the email on the user's ITI "
-        "record. Call this when a user wants to see their own tickets or any "
-        "other personal data and is not verified yet. You must ask the user "
-        "for both their national ID and their email address first. Do not "
-        "invent the email. Report back exactly what this tool returns."
+        "Sends a one-time verification code to the email already held on the "
+        "user's ITI record. Call this when a user wants to read their tickets "
+        "or open a new one and this chat is not verified yet. You need only "
+        "their 14-digit national ID. NEVER ask the user for their email "
+        "address, this tool finds it. Report back exactly what it returns, "
+        "including when it says the ID has no record."
     ),
     args_schema=RequestOtpInput,
 )

@@ -19,7 +19,7 @@ import pytest
 from app.agent.tools import definitions, verification
 from app.auth import otp_service
 from app.models import UserTable
-from tests.helpers import EMAIL, MISSING_NATIONAL_ID, OTHER_EMAIL, utc_now
+from tests.helpers import EMAIL, MISSING_NATIONAL_ID, utc_now
 
 THREAD = "web-session-1"
 OTHER_THREAD = "whatsapp-session-9"
@@ -83,7 +83,7 @@ def otp_settings(monkeypatch):
 
 async def _verify(session, user, outbox, thread_id=THREAD):
     """Walk a user through the real flow so a test starts out verified."""
-    await verification._request_otp_impl(user.user_national_id, EMAIL)
+    await verification._request_otp_impl(user.user_national_id)
     return await verification._verify_otp_impl(
         user.user_national_id, outbox[-1]["code"], config=cfg(thread_id)
     )
@@ -197,6 +197,99 @@ async def test_the_legacy_handler_also_refuses(
 
 
 # ---------------------------------------------------------------------------
+# create_ticket sits behind the same gate
+# ---------------------------------------------------------------------------
+
+
+def _ticket_args(national_id: str) -> dict:
+    return {
+        "contact_name": "Mohamed Ibrahim",
+        "email": "mohamed@example.com",
+        "phone": "01150000123",
+        "subject": "Cannot upload transcript",
+        "description": "The upload button does nothing on the portal.",
+        "program_name": "9-month",
+        "classification": "Submit Issues",
+        "personal_id": national_id,
+    }
+
+
+async def test_creating_a_ticket_is_refused_without_verification(
+    session, user: UserTable, patched_tools, otp_settings
+):
+    """Opening a ticket in someone else's name is as damaging as reading
+    theirs, so it sits behind the same gate."""
+    out = await definitions.create_ticket_tool.ainvoke(
+        _ticket_args(user.user_national_id), config=cfg(THREAD)
+    )
+
+    assert out.startswith("REFUSED")
+
+
+async def test_creating_a_ticket_is_refused_with_no_config(
+    session, user: UserTable, patched_tools, otp_settings
+):
+    out = await definitions._create_ticket_impl(**_normalised(user.user_national_id))
+
+    assert out.startswith("REFUSED")
+
+
+def _normalised(national_id: str) -> dict:
+    """Ticket args as the schema would hand them to the impl."""
+    validated = definitions.CreateTicketInput(**_ticket_args(national_id))
+    return validated.model_dump()
+
+
+async def test_the_national_id_is_required_for_a_ticket():
+    """It is optional in the old schema, and an optional id would let anyone
+    skip the gate by simply not supplying one."""
+    schema = definitions.CreateTicketInput.model_json_schema()
+    assert "personal_id" in schema["required"]
+
+    with pytest.raises(Exception):
+        definitions.CreateTicketInput(
+            **{k: v for k, v in _ticket_args("x").items() if k != "personal_id"}
+        )
+
+
+async def test_the_legacy_create_handler_also_refuses(
+    session, user: UserTable, patched_tools, otp_settings
+):
+    result = await definitions.handle_create_ticket(_ticket_args(user.user_national_id))
+
+    assert result["message"].startswith("REFUSED")
+
+
+async def test_a_verified_chat_can_open_a_ticket(
+    session, user: UserTable, patched_tools, otp_settings, outbox, monkeypatch
+):
+    """The gate has to open, not just close.
+
+    Every other create_ticket test here asserts a refusal, so a gate that
+    refused unconditionally would pass all of them. Zoho is mocked, since this
+    is about the gate and not the API call.
+    """
+    await _verify(session, user, outbox)
+
+    called = {}
+
+    class _FakeAdapter:
+        async def create_ticket(self, ticket_request, session=None):
+            called["personal_id"] = ticket_request.personal_id
+            return {"id": "ZOHO-777", "ticketNumber": "777", "status": "Open"}
+
+    monkeypatch.setattr(definitions, "get_zoho_desk_adapter", lambda: _FakeAdapter())
+
+    out = await definitions.create_ticket_tool.ainvoke(
+        _ticket_args(user.user_national_id), config=cfg(THREAD)
+    )
+
+    assert not out.startswith("REFUSED")
+    assert "ZOHO-777" in out
+    assert called["personal_id"] == user.user_national_id
+
+
+# ---------------------------------------------------------------------------
 # thread_id must come from the runtime, never from the model
 # ---------------------------------------------------------------------------
 
@@ -227,7 +320,7 @@ async def test_config_injection_reaches_the_tools(
     cfg_web = cfg(THREAD)
 
     await verification.request_otp_tool.ainvoke(
-        {"national_id": user.user_national_id, "email": EMAIL}, config=cfg_web
+        {"national_id": user.user_national_id}, config=cfg_web
     )
     verdict = await verification.verify_otp_tool.ainvoke(
         {"national_id": user.user_national_id, "code": outbox[-1]["code"]},
@@ -247,7 +340,7 @@ async def test_the_tool_still_refuses_a_different_chat(
 ):
     """The same path as above, but the gate must still hold through the tool."""
     await verification.request_otp_tool.ainvoke(
-        {"national_id": user.user_national_id, "email": EMAIL}, config=cfg(THREAD)
+        {"national_id": user.user_national_id}, config=cfg(THREAD)
     )
     await verification.verify_otp_tool.ainvoke(
         {"national_id": user.user_national_id, "code": outbox[-1]["code"]},
@@ -280,30 +373,40 @@ def test_both_otp_tools_are_registered():
 # ---------------------------------------------------------------------------
 
 
-async def test_request_otp_refuses_a_wrong_email(
+async def test_request_otp_takes_only_the_national_id(
     session, user: UserTable, patched_tools, otp_settings, outbox
 ):
-    out = await verification._request_otp_impl(user.user_national_id, "attacker@evil.com")
+    """No email field in the schema at all.
 
-    assert outbox == []
+    If the model could pass one, an impostor would give their own address,
+    receive the code, and verify as someone else. The address has to come from
+    the record.
+    """
+    assert list(verification.request_otp_tool.args.keys()) == ["national_id"]
+
+    out = await verification.request_otp_tool.ainvoke(
+        {"national_id": user.user_national_id}, config=cfg(THREAD)
+    )
+    assert outbox[-1]["to"] == EMAIL
     assert EMAIL not in out
+    assert "associated with your records" in out
 
 
-async def test_request_otp_says_the_same_thing_for_an_unknown_id(
+async def test_request_otp_tells_the_truth_about_an_unknown_id(
     session, user: UserTable, patched_tools, otp_settings, outbox
 ):
-    """Different wording would turn this into a national-id checker."""
-    unknown = await verification._request_otp_impl(MISSING_NATIONAL_ID, EMAIL)
-    mismatch = await verification._request_otp_impl(user.user_national_id, OTHER_EMAIL)
+    """No code, and no pretending one was sent."""
+    out = await verification._request_otp_impl(MISSING_NATIONAL_ID)
 
-    assert unknown == mismatch
+    assert out == "This national ID has no record with us."
+    assert "has been sent" not in out
     assert outbox == []
 
 
 async def test_verify_otp_without_a_thread_refuses(
     session, user: UserTable, patched_tools, otp_settings, outbox
 ):
-    await verification._request_otp_impl(user.user_national_id, EMAIL)
+    await verification._request_otp_impl(user.user_national_id)
 
     out = await verification._verify_otp_impl(
         user.user_national_id, outbox[-1]["code"], config=None
@@ -318,7 +421,7 @@ async def test_verify_otp_without_a_thread_refuses(
 async def test_a_wrong_code_does_not_verify(
     session, user: UserTable, patched_tools, otp_settings, outbox
 ):
-    await verification._request_otp_impl(user.user_national_id, EMAIL)
+    await verification._request_otp_impl(user.user_national_id)
 
     await verification._verify_otp_impl(
         user.user_national_id, "000000", config=cfg(THREAD)
@@ -333,7 +436,7 @@ async def test_a_pasted_code_with_spaces_still_works(
     session, user: UserTable, patched_tools, otp_settings, outbox
 ):
     """People paste "482 913" straight out of the email."""
-    await verification._request_otp_impl(user.user_national_id, EMAIL)
+    await verification._request_otp_impl(user.user_national_id)
     code = outbox[-1]["code"]
 
     await verification._verify_otp_impl(
