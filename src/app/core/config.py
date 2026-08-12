@@ -59,6 +59,28 @@ class Settings(BaseSettings):
     fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")
     fb_app_secret: str | None = Field(default=None, alias="FB_APP_SECRET")
 
+    # --- OTP email (Gmail SMTP) ---
+    # sender_password must be a Gmail App Password, not the account password.
+    # Both are None by default so the database tests run without mail set up.
+    sender_email: str | None = Field(default=None, alias="SENDER_EMAIL")
+    sender_password: str | None = Field(default=None, alias="SENDER_PASSWORD")
+    smtp_server: str = Field(default="smtp.gmail.com", alias="SMTP_SERVER")
+    smtp_port: int = Field(default=587, alias="SMTP_PORT")
+
+    # --- OTP rules ---
+    # How long a code works before it dies.
+    otp_ttl_minutes: int = Field(default=5, alias="OTP_TTL_MINUTES")
+    # Digits in the code.
+    otp_length: int = Field(default=6, alias="OTP_LENGTH")
+    # Wrong guesses allowed before the code is killed. Codes are stored in plain
+    # text, so this is the real defence against guessing. Keep it small.
+    otp_max_attempts: int = Field(default=5, alias="OTP_MAX_ATTEMPTS")
+    # Minimum gap between two sends to one user. Stops someone using us to spam
+    # a stranger's inbox, and protects the Gmail daily limit.
+    otp_resend_cooldown_seconds: int = Field(default=60, alias="OTP_RESEND_COOLDOWN_SECONDS")
+    # How long a chat stays verified after a correct code.
+    otp_verified_ttl_minutes: int = Field(default=30, alias="OTP_VERIFIED_TTL_MINUTES")
+
 
 @lru_cache
 def get_settings() -> Settings:
