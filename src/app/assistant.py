@@ -37,12 +37,15 @@ class ITI_Assistant:
 
         return "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
 
-    async def answer(self, question: str) -> str:
+    async def answer(self, question: str, session_id: str) -> str:
         needs = self.needs_retrieval(question)
         context = await self.retrieve_context(question) if needs else ""
         print(f"Boolean is {needs} \n Retrieved context:\n{context}\n")  # Debugging output
 
         content = question if not context else f"Context:\n{context}\n\nQuestion:\n{question}"
 
-        response = self._agent.invoke({"messages": [{"role": "user", "content": content}]})
+        response = self._agent.invoke(
+            {"messages": [{"role": "user", "content": content}]},
+            config={"configurable": {"thread_id": session_id}},
+        )
         return response["messages"][-1].content
