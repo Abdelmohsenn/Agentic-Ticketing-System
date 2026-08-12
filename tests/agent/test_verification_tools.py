@@ -212,6 +212,54 @@ def test_the_model_cannot_pass_a_thread_id():
     assert "config" not in definitions.get_tickets_from_db_tool.args
 
 
+async def test_config_injection_reaches_the_tools(
+    session, user: UserTable, ticket, patched_tools, otp_settings, outbox
+):
+    """Call the real tool objects, not the impl functions underneath them.
+
+    DEFECT this covers: the impls were first annotated `config: RunnableConfig
+    | None = None`. LangChain matches that annotation to decide whether to
+    inject the runtime config, and the union form does not match, so config
+    arrived as None and every tool refused. Every test here passed anyway,
+    because they all called the impls directly and handed config over as a
+    plain argument. Only a call through the tool catches it.
+    """
+    cfg_web = cfg(THREAD)
+
+    await verification.request_otp_tool.ainvoke(
+        {"national_id": user.user_national_id, "email": EMAIL}, config=cfg_web
+    )
+    verdict = await verification.verify_otp_tool.ainvoke(
+        {"national_id": user.user_national_id, "code": outbox[-1]["code"]},
+        config=cfg_web,
+    )
+    assert "verified" in verdict.lower()
+
+    out = await definitions.get_tickets_from_db_tool.ainvoke(
+        {"national_id": user.user_national_id}, config=cfg_web
+    )
+    assert not out.startswith("REFUSED")
+    assert ticket.ticket_id in out
+
+
+async def test_the_tool_still_refuses_a_different_chat(
+    session, user: UserTable, ticket, patched_tools, otp_settings, outbox
+):
+    """The same path as above, but the gate must still hold through the tool."""
+    await verification.request_otp_tool.ainvoke(
+        {"national_id": user.user_national_id, "email": EMAIL}, config=cfg(THREAD)
+    )
+    await verification.verify_otp_tool.ainvoke(
+        {"national_id": user.user_national_id, "code": outbox[-1]["code"]},
+        config=cfg(THREAD),
+    )
+
+    out = await definitions.get_tickets_from_db_tool.ainvoke(
+        {"national_id": user.user_national_id}, config=cfg(OTHER_THREAD)
+    )
+    assert out.startswith("REFUSED")
+
+
 def test_thread_id_extraction_rejects_junk():
     assert verification.thread_id_from(None) is None
     assert verification.thread_id_from({}) is None

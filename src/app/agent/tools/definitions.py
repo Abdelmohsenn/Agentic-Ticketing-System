@@ -383,7 +383,11 @@ async def _get_tickets_from_db_impl(
     national_id: str,
     status: Optional[TicketStatus] = None,
     limit: Union[int, str] = 10,
-    config: RunnableConfig | None = None,
+    # Must be annotated exactly `RunnableConfig`. LangChain matches the
+    # annotation to decide whether to inject the runtime config;
+    # `RunnableConfig | None` does not match, so config would silently arrive
+    # as None and this tool would refuse every single call.
+    config: RunnableConfig = None,
 ) -> str:
     """
     Retrieves all tickets for a user from the local database.

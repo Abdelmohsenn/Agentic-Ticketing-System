@@ -126,7 +126,12 @@ async def _request_otp_impl(national_id: str, email: str) -> str:
 async def _verify_otp_impl(
     national_id: str,
     code: str,
-    config: RunnableConfig | None = None,
+    # Must be annotated exactly `RunnableConfig`. LangChain matches the
+    # annotation to decide whether to inject the runtime config, and
+    # `RunnableConfig | None` does not match, so config silently arrives as
+    # None and every call fails closed. The `= None` default is fine and keeps
+    # direct calls working. See test_config_injection_reaches_the_tools.
+    config: RunnableConfig = None,
 ) -> str:
     thread_id = thread_id_from(config)
     if thread_id is None:
