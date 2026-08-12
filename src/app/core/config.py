@@ -54,6 +54,11 @@ class Settings(BaseSettings):
     # (see Assistant), since a cheaper/faster model is usually fine for a YES/NO gate.
     rag_gate_model_name: str | None = Field(default=None, alias="RAG_GATE_MODEL_NAME")
 
+    # Model used to normalize free-text ticket details into schema-exact enum
+    # values. Falls back to the RAG-gate model, then llm_model — extraction is
+    # a similarly small job, so the same cheap model usually suffices.
+    extractor_model_name: str | None = Field(default=None, alias="EXTRACTOR_MODEL_NAME")
+
     # --- Messenger ---
     fb_page_access_token: str | None = Field(default=None, alias="FB_PAGE_ACCESS_TOKEN")
     fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")
@@ -74,12 +79,20 @@ class Settings(BaseSettings):
     otp_length: int = Field(default=6, alias="OTP_LENGTH")
     # Wrong guesses allowed before the code is killed. Codes are stored in plain
     # text, so this is the real defence against guessing. Keep it small.
-    otp_max_attempts: int = Field(default=5, alias="OTP_MAX_ATTEMPTS")
+    otp_max_attempts: int = Field(default=3, alias="OTP_MAX_ATTEMPTS")
     # Minimum gap between two sends to one user. Stops someone using us to spam
     # a stranger's inbox, and protects the Gmail daily limit.
     otp_resend_cooldown_seconds: int = Field(default=60, alias="OTP_RESEND_COOLDOWN_SECONDS")
     # How long a chat stays verified after a correct code.
     otp_verified_ttl_minutes: int = Field(default=30, alias="OTP_VERIFIED_TTL_MINUTES")
+
+    # --- Zoho Desk ---
+    zoho_client_id: str | None = Field(default=None, alias="ZOHO_CLIENT_ID")
+    zoho_client_secret: str | None = Field(default=None, alias="ZOHO_CLIENT_SECRET")
+    zoho_refresh_token: str | None = Field(default=None, alias="ZOHO_REFRESH_TOKEN")
+    zoho_org_id: str | None = Field(default=None, alias="ZOHO_ORG_ID")
+    zoho_department_id: str | None = Field(default=None, alias="ZOHO_DEPARTMENT_ID")
+    zoho_dc: str = Field(default="com", alias="ZOHO_DC")
 
 
 @lru_cache
