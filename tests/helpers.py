@@ -6,10 +6,10 @@ importing conftest twice under two different module names.
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 
 from app.core.config import get_settings
-from app.models import UserTable
+from app.models import OtpCodeTable, UserTable
 from app.rag.models import Document, DocumentChunk
 from app.schemas import Ticket
 
@@ -21,6 +21,9 @@ NATIONAL_ID = "29801011234567"
 OTHER_NATIONAL_ID = "29905052345678"
 MISSING_NATIONAL_ID = "00000000000000"
 
+EMAIL = "nour.hassan@example.com"
+OTHER_EMAIL = "omar.fathy@example.com"
+
 
 def make_user(
     national_id: str = NATIONAL_ID,
@@ -29,6 +32,7 @@ def make_user(
     last_name: str = "Hassan",
     mobile_no: str = "+201150000001",
     grad_date: date | None = None,
+    email: str | None = EMAIL,
 ) -> UserTable:
     return UserTable(
         user_national_id=national_id,
@@ -36,6 +40,30 @@ def make_user(
         last_name=last_name,
         mobile_no=mobile_no,
         grad_date=grad_date,
+        email=email,
+    )
+
+
+def utc_now() -> datetime:
+    """Timezone-aware now. The timestamp columns are DateTime(timezone=True),
+    and asyncpg rejects a naive datetime on those."""
+    return datetime.now(timezone.utc)
+
+
+def make_otp_code(
+    national_id: str = NATIONAL_ID,
+    *,
+    code: str = "123456",
+    sent_to: str = EMAIL,
+    expires_in: timedelta = timedelta(minutes=5),
+    expires_at: datetime | None = None,
+) -> OtpCodeTable:
+    """A code row. Pass a negative `expires_in` to build an already-dead one."""
+    return OtpCodeTable(
+        user_national_id=national_id,
+        code=code,
+        sent_to=sent_to,
+        expires_at=expires_at if expires_at is not None else utc_now() + expires_in,
     )
 
 
