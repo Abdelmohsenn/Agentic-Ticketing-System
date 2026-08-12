@@ -30,16 +30,17 @@ _TOOL_CALL_FAILED_MESSAGE = (
 
 class ITI_Assistant:
     def __init__(self):
-        settings = get_settings()
+        self.settings = get_settings()
         self._agent = build_agent()
-        self._rag_gate_llm = get_llm(settings.rag_gate_model_name or settings.llm_model)
+        self._rag_gate_llm = get_llm(self.settings.rag_gate_model_name or self.settings.llm_model)
 
     def needs_retrieval(self, question: str) -> bool:
         prompt = RAG_GATE_PROMPT.format(message=question)
         response = self._rag_gate_llm.invoke([("user", prompt)])
         return response.content.strip().upper().startswith("Y")
 
-    async def retrieve_context(self, question: str, top_k: int = 3) -> str:
+    async def retrieve_context(self, question: str) -> str:
+        top_k = self.settings.top_k
         query_vec = await get_embedding_provider().embed_query(question)
 
         async for session in get_session():
