@@ -343,8 +343,19 @@ class ZohoDeskAdapter:
         if not national_id:
             return
 
+        # The email must be stored. It is the only address we can later send an
+        # identity code to, so a row saved without it can never be verified and
+        # that person can never read their own tickets again.
+        email = (ticket_request.email or "").strip()[:255] or None
+
         existing = await user_repo.get_user(session, national_id)
         if existing is not None:
+            # Rows created before we stored an email would otherwise stay
+            # unverifiable for good. Fill it in the next time they open a
+            # ticket. An address already on file is left alone.
+            if email and not existing.email:
+                await user_repo.update_user(session, national_id, email=email)
+                logger.info("Backfilled email for national_id %s", national_id)
             return
 
         # UserTable stores the name in two NOT NULL columns; applicants give one
@@ -361,6 +372,7 @@ class ZohoDeskAdapter:
                 first_name=first_name,
                 last_name=last_name,
                 mobile_no=(ticket_request.phone or "")[:15],
+                email=email,
             )
             logger.info("Created user record for national_id %s", national_id)
         except DuplicateUserError:
@@ -378,6 +390,7 @@ class ZohoDeskAdapter:
                 first_name=first_name,
                 last_name=last_name,
                 mobile_no="",
+                email=email,
             )
 
     async def _save_ticket_to_db(
