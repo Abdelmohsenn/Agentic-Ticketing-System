@@ -34,10 +34,14 @@ async def create_user(
     last_name: str,
     mobile_no: str,
     grad_date: date | None = None,
+    email: str | None = None,
 ) -> UserTable:
     """Insert a new user.
 
     Raises `DuplicateUserError` if the national_id or mobile_no is taken.
+
+    `email` is optional and not unique. It is where an OTP gets sent, so a user
+    without one cannot verify their identity.
     """
     user = UserTable(
         user_national_id=national_id,
@@ -45,6 +49,7 @@ async def create_user(
         last_name=last_name,
         mobile_no=mobile_no,
         grad_date=grad_date,
+        email=email,
     )
 
     # Both the add and the flush must sit inside the savepoint. Adding first
@@ -81,12 +86,21 @@ async def get_user_by_mobile(session: AsyncSession, mobile_no: str) -> UserTable
 
 
 async def user_exists(session: AsyncSession, national_id: str) -> bool:
-    stmt = select(UserTable.user_national_id).where(UserTable.user_national_id == national_id)
+    stmt = select(UserTable.user_national_id).where(
+        UserTable.user_national_id == national_id
+    )
     return (await session.execute(stmt)).scalar_one_or_none() is not None
 
 
-async def list_users(session: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[UserTable]:
-    stmt = select(UserTable).order_by(UserTable.user_national_id).limit(limit).offset(offset)
+async def list_users(
+    session: AsyncSession, *, limit: int = 50, offset: int = 0
+) -> list[UserTable]:
+    stmt = (
+        select(UserTable)
+        .order_by(UserTable.user_national_id)
+        .limit(limit)
+        .offset(offset)
+    )
     return list((await session.execute(stmt)).scalars().all())
 
 
@@ -98,11 +112,12 @@ async def update_user(
     last_name: str | None = None,
     mobile_no: str | None = None,
     grad_date: date | None = None,
+    email: str | None = None,
 ) -> UserTable:
     """Patch the given fields. Omitted arguments are left untouched.
 
     `grad_date` cannot be cleared through this function — passing None means
-    "leave it alone", matching the other fields.
+    "leave it alone", matching the other fields. `email` behaves the same way.
     """
     user = await get_user_or_raise(session, national_id)
 
@@ -116,6 +131,8 @@ async def update_user(
                 user.mobile_no = mobile_no
             if grad_date is not None:
                 user.grad_date = grad_date
+            if email is not None:
+                user.email = email
             await session.flush()
     except IntegrityError as exc:
         if sqlstate(exc) == UNIQUE_VIOLATION:
