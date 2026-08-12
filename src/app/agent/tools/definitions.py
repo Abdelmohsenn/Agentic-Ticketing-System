@@ -19,12 +19,19 @@ import re
 from enum import Enum
 from typing import Optional, Union
 
+from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, field_validator
 
 from app.ticketing import get_zoho_desk_adapter, TicketRequest, ZohoAdapterError
 from app.repositories import tickets as ticket_repo
-from app.core.db import create_engine, create_session_factory
+from app.auth import otp_service
+from app.agent.tools._session import session_factory as _session_factory
+from app.agent.tools.verification import (
+    request_otp_tool,
+    thread_id_from,
+    verify_otp_tool,
+)
 from app.agent.tools.normalizer import (
     normalize_classification,
     normalize_email,
@@ -35,9 +42,16 @@ from app.agent.tools.normalizer import (
 
 logger = logging.getLogger(__name__)
 
-# Create a module-level session factory for tool use
-_engine = create_engine()
-_session_factory = create_session_factory(_engine)
+# What the model is told when the chat has not passed an OTP. Phrased as an
+# instruction because the model reads it as a tool result and decides what to
+# say next; "no tickets found" would read as an answer and get relayed as one.
+_NOT_VERIFIED = (
+    "REFUSED: this conversation is not verified for national ID {national_id}. "
+    "No ticket data was read. Do not state, guess, or imply anything about "
+    "this person's tickets. Tell the user you must verify their identity "
+    "first, ask for the email address on their ITI record, then call "
+    "request_otp."
+)
 
 
 # ----------------------------------------------------------------------
@@ -369,9 +383,16 @@ async def _get_tickets_from_db_impl(
     national_id: str,
     status: Optional[TicketStatus] = None,
     limit: Union[int, str] = 10,
+    config: RunnableConfig | None = None,
 ) -> str:
     """
     Retrieves all tickets for a user from the local database.
+
+    Refuses unless this conversation has passed an OTP for this exact national
+    id. The check lives here, not in the prompt, because a prompt rule is a
+    suggestion: told firmly enough that it already verified someone, a model
+    will call this anyway. `config` is injected by LangChain and is not part of
+    the tool schema, so the model cannot supply the thread id itself.
     """
     if isinstance(limit, str):
         try:
@@ -379,8 +400,19 @@ async def _get_tickets_from_db_impl(
         except ValueError:
             limit = 10
 
+    thread_id = thread_id_from(config)
+    if thread_id is None:
+        logger.error("get_tickets_from_db called with no thread_id in config")
+        return _NOT_VERIFIED.format(national_id=national_id)
+
     try:
         async with _session_factory() as session:
+            if not await otp_service.is_verified(
+                session, thread_id=thread_id, national_id=national_id
+            ):
+                logger.info("get_tickets_from_db refused, chat not verified")
+                return _NOT_VERIFIED.format(national_id=national_id)
+
             status_value = status.value if status else None
             tickets = await ticket_repo.list_tickets_for_user(
                 session,
@@ -450,8 +482,15 @@ get_tickets_from_db_tool = StructuredTool.from_function(
     args_schema=GetTicketsFromDbInput,
 )
 
-# List of tools for the agent
-tools = [create_ticket_tool, get_tickets_from_db_tool]
+# List of tools for the agent.
+# request_otp and verify_otp are what open the gate in get_tickets_from_db.
+# Dropping either one leaves that tool permanently refusing.
+tools = [
+    create_ticket_tool,
+    get_tickets_from_db_tool,
+    request_otp_tool,
+    verify_otp_tool,
+]
 
 # tools = [create_ticket_tool, get_ticket_from_zoho_tool, get_tickets_from_db_tool]
 # tools = [get_tickets_from_db_tool]
@@ -483,13 +522,19 @@ async def handle_get_ticket_from_zoho(arguments: dict, session=None) -> dict:
     return {"success": "Failed" not in result_str, "message": result_str}
 
 
-async def handle_get_tickets_from_db(arguments: dict, session=None) -> dict:
-    """Legacy handler for get_tickets_from_db."""
+async def handle_get_tickets_from_db(arguments: dict, session=None, config=None) -> dict:
+    """Legacy handler for get_tickets_from_db.
+
+    `config` must carry configurable.thread_id or the call is refused, same as
+    the tool itself. Callers that do not pass one get a refusal rather than
+    someone else's tickets, which is the right way round for this to fail.
+    """
     status = TicketStatus(arguments["status"]) if arguments.get("status") else None
     result_str = await _get_tickets_from_db_impl(
         national_id=arguments["national_id"],
         status=status,
         limit=arguments.get("limit", 10),
+        config=config,
     )
     return {"success": "Failed" not in result_str, "message": result_str}
 
