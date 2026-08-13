@@ -38,6 +38,9 @@ jobs:
       - name: Sync dependencies
         run: uv sync --all-groups
 
+      - name: Create .env from the template
+        run: cp .env.example .env
+
       - name: Run pytest with coverage
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
 
