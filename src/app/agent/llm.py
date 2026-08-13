@@ -5,11 +5,11 @@ configuration never fails for a subsystem you are not using — the database
 tests run with no LLM configured at all.
 """
 
-from app.core.config import get_settings
-from langchain_openai import ChatOpenAI
-from langchain_ollama import ChatOllama
 from langchain_groq import ChatGroq
-from app.agent.ITI_SBG import ITI_Client
+from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
+
+from app.core.config import get_settings
 
 
 def get_llm(model_name: str | None = None):

@@ -5,9 +5,9 @@ Turns a WhatsApp Cloud API webhook payload into RAG-generated replies
 sent back to the originating WhatsApp user.
 """
 
+import logging
 from collections import deque
 from dataclasses import dataclass
-import logging
 
 from app.channels.whatsapp.client import WhatsAppClient
 from app.channels.whatsapp.rag_answer import answer_question

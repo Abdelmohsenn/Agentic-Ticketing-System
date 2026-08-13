@@ -6,8 +6,8 @@ Kept local to this channel so the whatsapp package stays self-contained
 and does not require changes to app.core.config.
 """
 
-from dataclasses import dataclass
 import os
+from dataclasses import dataclass
 
 from dotenv import find_dotenv, load_dotenv
 

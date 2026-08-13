@@ -143,9 +143,7 @@ async def test_expired_code_is_still_returned(session, user: UserTable):
     assert found.expires_at < utc_now()
 
 
-async def test_codes_do_not_leak_between_users(
-    session, user: UserTable, other_user: UserTable
-):
+async def test_codes_do_not_leak_between_users(session, user: UserTable, other_user: UserTable):
     session.add(make_otp_code(user.user_national_id, code="111111"))
     await session.flush()
 
@@ -175,17 +173,13 @@ async def test_invalidate_cancels_every_live_code(session, user: UserTable):
         session.add(make_otp_code(user.user_national_id, code=code))
     await session.flush()
 
-    cancelled = await otp_repo.invalidate_codes(
-        session, user.user_national_id, at=utc_now()
-    )
+    cancelled = await otp_repo.invalidate_codes(session, user.user_national_id, at=utc_now())
 
     assert cancelled == 2
     assert await otp_repo.get_latest_live_code(session, user.user_national_id) is None
 
 
-async def test_invalidate_leaves_other_users_alone(
-    session, user: UserTable, other_user: UserTable
-):
+async def test_invalidate_leaves_other_users_alone(session, user: UserTable, other_user: UserTable):
     session.add(make_otp_code(user.user_national_id, code="111111"))
     session.add(make_otp_code(other_user.user_national_id, code="222222"))
     await session.flush()
@@ -197,10 +191,7 @@ async def test_invalidate_leaves_other_users_alone(
 
 
 async def test_invalidate_with_nothing_live_returns_zero(session, user: UserTable):
-    assert (
-        await otp_repo.invalidate_codes(session, user.user_national_id, at=utc_now())
-        == 0
-    )
+    assert await otp_repo.invalidate_codes(session, user.user_national_id, at=utc_now()) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -296,9 +287,7 @@ async def test_expired_verification_is_still_returned(session, user: UserTable):
     assert row.verified_until < utc_now()
 
 
-async def test_revoke_verification_reports_whether_it_removed_anything(
-    session, user: UserTable
-):
+async def test_revoke_verification_reports_whether_it_removed_anything(session, user: UserTable):
     await otp_repo.grant_verification(
         session,
         thread_id=THREAD,
@@ -389,9 +378,7 @@ async def test_create_user_stores_an_email(session):
 
 async def test_email_can_be_added_later(session, user: UserTable):
     """The realistic path: rows exist first, emails get backfilled."""
-    await user_repo.update_user(
-        session, user.user_national_id, email="new.address@example.com"
-    )
+    await user_repo.update_user(session, user.user_national_id, email="new.address@example.com")
 
     refreshed = await user_repo.get_user(session, user.user_national_id)
     assert refreshed is not None
@@ -414,8 +401,17 @@ async def test_two_users_may_share_an_email(session, user: UserTable):
 
 
 async def test_national_id_still_has_to_be_unique(session, user: UserTable):
-    """Guard against the email column loosening the primary key by accident."""
+    """Guard against the email column loosening the primary key by accident.
+
+    The user is expunged first so the duplicate is caught by Postgres, not by
+    SQLAlchemy's identity map. Without that, the session already holds a row
+    with this primary key, and it complains before any SQL is sent. The test
+    would then pass even if the database had no constraint at all, which is the
+    same reason the cascade tests here use raw SQL.
+    """
     from app.repositories.errors import DuplicateUserError
+
+    session.expunge(user)
 
     with pytest.raises(DuplicateUserError):
         await user_repo.create_user(

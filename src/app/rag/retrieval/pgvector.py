@@ -14,7 +14,10 @@ class PgVectorRetriever(Retriever):
     async def search(
         self,
         query_embedding: list[float],
-        top_k: int = 5,
+        # Matches the Retriever protocol and the TOP_K default. Each track is
+        # split into 10 sections and the search returns one per track, so a
+        # smaller number silently starves the agent of context.
+        top_k: int = 10,
         filters: dict[str, Any] | None = None,
         min_score: float = 0.0,
     ) -> list[SearchResult]:
