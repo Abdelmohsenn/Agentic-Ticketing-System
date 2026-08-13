@@ -94,6 +94,55 @@ uv run alembic history             # every migration, in order
 - **Port 5433 is already in use** — change `POSTGRES_PORT` in `.env`, and
   update the port in `DATABASE_URL` to match.(can be any empty local port)
 
+## Admin panel
+
+It runs as its own server, separate from the chat app — so the admin endpoints
+are never exposed on the same port as the public webhooks:
+
+```bash
+uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx --with pyyaml --with pydantic --with pydantic-settings uvicorn app.admin_panel.server:app --app-dir src --host 127.0.0.1 --port 8050
+```
+
+Then open **http://localhost:8050/docs** — every field is a labelled form, which
+beats writing JSON by hand.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/admin/info` | current values |
+| `GET` | `/admin/info/preview` | how they render into the prompt |
+| `POST` | `/admin/info` | update only the fields you send |
+
+Updates are always partial: send the fields you changed and the rest keep their
+values. A form only has to submit what the user actually edited.
+
+```bash
+# see what is set
+curl -s localhost:8050/admin/info | python3 -m json.tool
+
+# change a few fields, leave the rest alone
+curl -X POST localhost:8050/admin/info \
+  -H 'Content-Type: application/json' \
+  -d '{"founded":"1993","admission_starts":"Second half of July"}'
+
+# which branch runs which tracks
+curl -X POST localhost:8050/admin/info \
+  -H 'Content-Type: application/json' \
+  -d '{"branch_tracks":[{"branch":"Smart Village","tracks":["AI and Machine Learning","Data Science"]},{"branch":"Assiut","tracks":["Java Enterprise"]}]}'
+```
+
+**Changes apply on the next restart.** The prompt is loaded once at import, so
+the running bot keeps the old text until the app is started again — the response
+says `"applies": "on next restart"` as a reminder.
+
+Fields: `about`, `mission`, `affiliation`, `founded`, `programs`, `duration`,
+`funding`, `eligibility`, `branches`, `branch_tracks`, `delivery_mode`,
+`admission_starts`, `admission_ends`, `program_starts`, `application_portal`,
+`website`, `contact_email`, `contact_phone`, `social_links`. All optional —
+unset ones are skipped rather than printed as blanks.
+
+> **No authentication.** Anyone who can reach this endpoint can change what the
+> bot tells the public, so don't expose it through the Cloudflare tunnel as-is.
+
 ## Database
 
 ### After changing anything in `src/app/models.py`:

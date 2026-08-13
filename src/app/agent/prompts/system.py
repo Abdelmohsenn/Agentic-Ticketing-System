@@ -41,9 +41,7 @@ def load_system_prompt() -> str:
     if not prompt:
         raise ValueError("system_prompt.yaml must contain a 'system_prompt' field.")
 
-    # Optional: the prompt stays valid with the key absent or empty. Imported
-    # here rather than at module scope because the schema module imports the
-    # app's base model, and this module is loaded very early.
+    # prompt stays valid with the key absent or empty.
     from app.admin_panel.schemas import ITIInfo, render_info
 
     raw = config.get("iti_info") or {}
