@@ -45,6 +45,9 @@ Useful afterwards:
 uv run python scripts/check_db.py  # is the database up, is pgvector enabled?
 docker compose down                # stop the containers
 docker compose down -v             # stop them and delete the data
+cloudflared tunnel --url http://localhost:8000 --logfile /tmp/cloudflared.log & # the command for generating a Cloudflared url
+grep "trycloudflare.com" /tmp/cloudflared.log | tail -3 # the command for retrieving the url
+
 ```
 
 ### If something goes wrong (famous problems you might face)
