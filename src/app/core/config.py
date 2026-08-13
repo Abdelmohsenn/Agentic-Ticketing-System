@@ -42,13 +42,18 @@ class Settings(BaseSettings):
     top_k: int = Field(default=3, alias="TOP_K")
 
     # --- LLM ---
-    llm_provider: Literal["openai", "ollama", "groq"] = Field(default="ollama", alias="LLM_PROVIDER")
+    llm_provider: Literal["openai", "ollama", "groq", "openrouter"] = Field(default="ollama", alias="LLM_PROVIDER")
     llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
 
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY")
     ollama_base_url: str = Field(default="http://localhost:11434", alias="OLLAMA_BASE_URL")
     groq_api_key: str | None = Field(default=None, alias="GROQ_API_KEY")
+
+    openrouter_api_key: str | None = Field(default=None, alias="OPENROUTER_API_KEY")
+    openrouter_base_url: str = Field(
+        default="https://openrouter.ai/api/v1", alias="OPENROUTER_BASE_URL"
+    )
 
     # Model used for the RAG-gate classifier. Falls back to llm_model when unset
     # (see Assistant), since a cheaper/faster model is usually fine for a YES/NO gate.
