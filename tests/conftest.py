@@ -36,15 +36,24 @@ from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 from app.core.db import Base
-from app.models import ChatSummaryTable, ChatTable, MessageTable, TicketTable, UserTable
+from app.models import (
+    ChatSummaryTable,
+    ChatTable,
+    MessageTable,
+    OtpCodeTable,
+    TicketTable,
+    UserTable,
+)
 
 # Imported so the knowledge-base tables land on Base.metadata and get built by
 # create_all alongside the ticketing ones.
 from app.rag.models import Document, DocumentChunk
 from tests.helpers import (
+    OTHER_EMAIL,
     OTHER_NATIONAL_ID,
     make_chunk,
     make_document,
+    make_otp_code,
     make_user,
     make_vector,
 )
@@ -194,7 +203,17 @@ async def other_user(session: AsyncSession) -> UserTable:
         first_name="Omar",
         last_name="Fathy",
         mobile_no="+201150000002",
+        email=OTHER_EMAIL,
     )
+    session.add(row)
+    await session.flush()
+    return row
+
+
+@pytest_asyncio.fixture
+async def otp_code(session: AsyncSession, user: UserTable) -> OtpCodeTable:
+    """A live code for `user`, expiring five minutes from now."""
+    row = make_otp_code(user.user_national_id)
     session.add(row)
     await session.flush()
     return row
