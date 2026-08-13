@@ -38,5 +38,21 @@ jobs:
       - name: Sync dependencies
         run: uv sync --all-groups
 
-      - name: Run pytest
-        run: uv run pytest tests/ -v
+      - name: Run pytest with coverage
+        run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
+
+      - name: Coverage summary
+        if: always()
+        run: |
+          echo "## Test coverage" >> "$GITHUB_STEP_SUMMARY"
+          echo "" >> "$GITHUB_STEP_SUMMARY"
+          uv run coverage report --format=markdown >> "$GITHUB_STEP_SUMMARY"
+
+      # Keeps the raw report for 14 days, so you can diff two runs.
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage-xml
+          path: coverage.xml
+          retention-days: 14
