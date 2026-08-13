@@ -188,12 +188,14 @@ async def test_the_legacy_handler_also_refuses(
     session, user: UserTable, ticket, patched_tools, otp_settings
 ):
     """execute_tool_call is a second way into the same function. It must not be
-    a way around the gate."""
-    result = await definitions.handle_get_tickets_from_db(
-        {"national_id": user.user_national_id}
-    )
+    a way around the gate.
 
-    assert result["message"].startswith("REFUSED")
+    The handler raises rather than returning a refusal string: a Python caller
+    that ignores a return value would carry on regardless, where an exception
+    stops it.
+    """
+    with pytest.raises(definitions.ToolExecutionError, match="REFUSED"):
+        await definitions.handle_get_tickets_from_db({"national_id": user.user_national_id})
 
 
 # ---------------------------------------------------------------------------
@@ -255,9 +257,8 @@ async def test_the_national_id_is_required_for_a_ticket():
 async def test_the_legacy_create_handler_also_refuses(
     session, user: UserTable, patched_tools, otp_settings
 ):
-    result = await definitions.handle_create_ticket(_ticket_args(user.user_national_id))
-
-    assert result["message"].startswith("REFUSED")
+    with pytest.raises(definitions.ToolExecutionError, match="REFUSED"):
+        await definitions.handle_create_ticket(_ticket_args(user.user_national_id))
 
 
 async def test_a_verified_chat_can_open_a_ticket(

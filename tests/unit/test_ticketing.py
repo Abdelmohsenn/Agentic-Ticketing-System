@@ -25,6 +25,22 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src"))
 # Fixtures
 # ----------------------------------------------------------------------
 
+# create_ticket sits behind the OTP gate, so the handler needs a conversation
+# id. These are unit tests with no database, so `verified_chat` stubs the gate
+# answer rather than seeding a real verification.
+VERIFIED_CONFIG = {"configurable": {"thread_id": "unit-test-thread"}}
+
+
+@pytest.fixture
+def verified_chat():
+    """Make the identity gate answer 'yes' without touching the database."""
+    with patch(
+        "app.agent.tools.definitions.otp_service.is_verified",
+        AsyncMock(return_value=True),
+    ):
+        yield
+
+
 @pytest.fixture
 def mock_settings():
     """Mock settings with Zoho configuration."""
@@ -448,6 +464,7 @@ class TestToolHandlers:
         self,
         sample_ticket_request,
         sample_zoho_ticket_response,
+        verified_chat,
     ):
         """Test create_ticket tool handler success."""
         from app.agent.tools.definitions import handle_create_ticket
@@ -456,7 +473,7 @@ class TestToolHandlers:
         mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
-            result = await handle_create_ticket(sample_ticket_request)
+            result = await handle_create_ticket(sample_ticket_request, config=VERIFIED_CONFIG)
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
@@ -464,7 +481,7 @@ class TestToolHandlers:
         assert result["status"] == "Open"
         mock_adapter.create_ticket.assert_called_once()
 
-    async def test_handle_create_ticket_missing_field(self):
+    async def test_handle_create_ticket_missing_field(self, verified_chat):
         """Test create_ticket tool handler with missing required field."""
         from app.agent.tools.definitions import handle_create_ticket, ToolExecutionError
 
@@ -478,7 +495,39 @@ class TestToolHandlers:
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
             with pytest.raises(ToolExecutionError, match="Missing required field"):
-                await handle_create_ticket(incomplete_request)
+                await handle_create_ticket(incomplete_request, config=VERIFIED_CONFIG)
+
+        mock_adapter.create_ticket.assert_not_called()
+
+    async def test_handle_create_ticket_refuses_an_unverified_chat(
+        self,
+        sample_ticket_request,
+        sample_zoho_ticket_response,
+    ):
+        """The handler is a second door into create_ticket and must not bypass
+        the identity gate. No verification, no ticket, and Zoho is never called.
+        """
+        from app.agent.tools.definitions import handle_create_ticket, ToolExecutionError
+
+        mock_adapter = Mock()
+        mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
+
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            with pytest.raises(ToolExecutionError, match="REFUSED"):
+                await handle_create_ticket(sample_ticket_request, config=VERIFIED_CONFIG)
+
+        mock_adapter.create_ticket.assert_not_called()
+
+    async def test_handle_create_ticket_refuses_without_a_config(
+        self,
+        sample_ticket_request,
+        verified_chat,
+    ):
+        """No thread id means no conversation to check, so it fails closed."""
+        from app.agent.tools.definitions import handle_create_ticket, ToolExecutionError
+
+        with pytest.raises(ToolExecutionError, match="REFUSED"):
+            await handle_create_ticket(sample_ticket_request)
 
     async def test_handle_get_ticket_from_zoho_success(
         self,
@@ -529,6 +578,7 @@ class TestToolExecution:
         self,
         sample_ticket_request,
         sample_zoho_ticket_response,
+        verified_chat,
     ):
         """Test execute_tool_call for create_ticket."""
         from app.agent.tools.definitions import execute_tool_call
@@ -537,10 +587,29 @@ class TestToolExecution:
         mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
 
         with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
-            result = await execute_tool_call("create_ticket", sample_ticket_request)
+            result = await execute_tool_call(
+                "create_ticket", sample_ticket_request, config=VERIFIED_CONFIG
+            )
 
         assert result["success"] is True
         assert result["ticket_id"] == "1234567890"
+
+    async def test_execute_create_ticket_carries_the_gate_through(
+        self,
+        sample_ticket_request,
+        sample_zoho_ticket_response,
+    ):
+        """execute_tool_call must not become the way around verification."""
+        from app.agent.tools.definitions import execute_tool_call, ToolExecutionError
+
+        mock_adapter = Mock()
+        mock_adapter.create_ticket = AsyncMock(return_value=sample_zoho_ticket_response)
+
+        with patch("app.agent.tools.definitions.get_zoho_desk_adapter", return_value=mock_adapter):
+            with pytest.raises(ToolExecutionError, match="REFUSED"):
+                await execute_tool_call("create_ticket", sample_ticket_request)
+
+        mock_adapter.create_ticket.assert_not_called()
 
     async def test_execute_get_ticket_from_zoho(self, sample_zoho_ticket_response):
         """Test execute_tool_call for get_ticket_from_zoho."""

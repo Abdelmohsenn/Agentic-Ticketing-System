@@ -195,6 +195,20 @@ class ToolExecutionError(Exception):
     """Raised when a tool call fails to execute."""
 
 
+# Checked by the programmatic handlers below. The StructuredTool path does not
+# need this: pydantic already rejects a missing field before the call is made.
+_REQUIRED_TICKET_FIELDS = (
+    "contact_name",
+    "email",
+    "phone",
+    "subject",
+    "description",
+    "program_name",
+    "classification",
+    "personal_id",
+)
+
+
 # ----------------------------------------------------------------------
 # Placeholder guard
 
@@ -524,54 +538,115 @@ tools = [
 # ----------------------------------------------------------------------
 
 async def handle_create_ticket(arguments: dict, session=None, config=None) -> dict:
-    """Legacy handler for create_ticket.
+    """Programmatic entry point for create_ticket.
 
-    `config` must carry configurable.thread_id or the call is refused, the same
-    as the tool itself. This is a second door into the same function and must
-    not be a way around the gate.
+    Returns structured fields and raises on failure, unlike the LLM-facing tool
+    above, which returns a sentence for the model to relay. A caller in Python
+    wants `result["ticket_id"]`, not a string to parse.
+
+    Gated exactly like the tool. `config` must carry configurable.thread_id and
+    that chat must already be verified for this national id, or the call is
+    refused. This is a second door into the same action and must not be a way
+    around the gate.
     """
-    result_str = await _create_ticket_impl(
+    missing = [field for field in _REQUIRED_TICKET_FIELDS if not arguments.get(field)]
+    if missing:
+        raise ToolExecutionError(f"Missing required field: {', '.join(missing)}")
+
+    national_id = arguments["personal_id"]
+
+    thread_id = thread_id_from(config)
+    if thread_id is None:
+        raise ToolExecutionError(_NOT_VERIFIED.format(national_id=national_id))
+
+    async with _session_factory() as gate_session:
+        if not await otp_service.is_verified(
+            gate_session, thread_id=thread_id, national_id=national_id
+        ):
+            raise ToolExecutionError(_NOT_VERIFIED.format(national_id=national_id))
+
+    ticket_request = TicketRequest(
         contact_name=arguments["contact_name"],
         email=arguments["email"],
         phone=arguments["phone"],
         subject=arguments["subject"],
         description=arguments["description"],
-        program_name=ProgramName(arguments["program_name"]),
-        classification=Classification(arguments["classification"]),
-        personal_id=arguments.get("personal_id"),
-        channel=Channel(arguments.get("channel", "web")),
-        config=config,
+        program_name=ProgramName(arguments["program_name"]).value,
+        classification=Classification(arguments["classification"]).value,
+        personal_id=national_id,
+        channel=Channel(arguments.get("channel", "web")).value,
     )
-    return {"success": "Failed" not in result_str, "message": result_str}
+
+    adapter = get_zoho_desk_adapter()
+    try:
+        async with _session_factory() as db:
+            data = await adapter.create_ticket(ticket_request, session=db)
+            await db.commit()
+    except ZohoAdapterError as exc:
+        raise ToolExecutionError(f"Failed to create ticket: {exc}") from exc
+
+    return {
+        "success": True,
+        "ticket_id": str(data.get("id") or data.get("ticketNumber") or ""),
+        "ticket_number": data.get("ticketNumber"),
+        "status": data.get("status", "Open"),
+        "subject": data.get("subject"),
+    }
 
 
 async def handle_get_ticket_from_zoho(arguments: dict, session=None, config=None) -> dict:
-    """Legacy handler for get_ticket_from_zoho.
+    """Programmatic entry point for get_ticket_from_zoho.
 
     Takes `config` only so the dispatch table can call every handler the same
-    way. This tool is keyed on a ticket id, not a national id, so there is no
-    identity to check against. It is not registered in `tools`, so the model
-    cannot reach it. Gate it before enabling it.
+    way. NOT gated: this is keyed on a ticket id, not a national id, so there
+    is no identity to check it against. It is deliberately absent from `tools`,
+    so the model cannot reach it. Anyone enabling it must gate it first, or a
+    guessed ticket id reads a stranger's ticket.
     """
-    result_str = await _get_ticket_from_zoho_impl(arguments["ticket_id"])
-    return {"success": "Failed" not in result_str, "message": result_str}
+    ticket_id = arguments.get("ticket_id")
+    if not ticket_id:
+        raise ToolExecutionError("ticket_id is required")
+
+    adapter = get_zoho_desk_adapter()
+    try:
+        data = await adapter.get_ticket(ticket_id, session=session)
+    except ZohoAdapterError as exc:
+        raise ToolExecutionError(f"Failed to retrieve ticket: {exc}") from exc
+
+    return {
+        "success": True,
+        "ticket_id": str(data.get("id") or ""),
+        "ticket_number": data.get("ticketNumber"),
+        "subject": data.get("subject"),
+        "status": data.get("status"),
+        "created_at": data.get("createdTime"),
+    }
 
 
 async def handle_get_tickets_from_db(arguments: dict, session=None, config=None) -> dict:
-    """Legacy handler for get_tickets_from_db.
+    """Programmatic entry point for get_tickets_from_db.
 
-    `config` must carry configurable.thread_id or the call is refused, same as
-    the tool itself. Callers that do not pass one get a refusal rather than
-    someone else's tickets, which is the right way round for this to fail.
+    `config` must carry configurable.thread_id and that chat must be verified
+    for this national id, or the call is refused. Callers that pass no config
+    get a refusal rather than someone else's tickets, which is the right way
+    round for this to fail.
     """
+    national_id = arguments.get("national_id")
+    if not national_id:
+        raise ToolExecutionError("national_id is required")
+
     status = TicketStatus(arguments["status"]) if arguments.get("status") else None
     result_str = await _get_tickets_from_db_impl(
-        national_id=arguments["national_id"],
+        national_id=national_id,
         status=status,
         limit=arguments.get("limit", 10),
         config=config,
     )
-    return {"success": "Failed" not in result_str, "message": result_str}
+
+    if result_str.startswith("REFUSED"):
+        raise ToolExecutionError(result_str)
+
+    return {"success": True, "message": result_str}
 
 
 # Dispatch table — maps tool name to its handler (for backward compatibility)
