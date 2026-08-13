@@ -64,4 +64,4 @@ src/app/rag/CLAUDE.md
 src/app/repositories/CLAUDE.md
 .claude/
 
-
+.streamlit
