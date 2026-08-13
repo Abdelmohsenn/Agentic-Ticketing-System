@@ -1,3 +1,50 @@
+# Facts about ITI that staff can change without editing the prompt below.
+# Rendered into system_prompt as a numbered "Information about ITI" list.
+# Managed by the /admin/info endpoints; hand edits are fine too.
+iti_info:
+  about: ITI trains Egyptian youth for careers in information and communications technology.
+  affiliation: An affiliate of Egypt's Ministry of Communications and Information Technology (MCIT).
+  founded: '1993'
+  duration: Nine continuous months of training.
+  funding: Fully funded by MCIT — accepted applicants pay no tuition fees.
+  branches:
+  - New Capital
+  - Cairo University
+  - Alexandria
+  - Assiut
+  - Aswan
+  - Beni Suef
+  - Fayoum
+  - Ismailia
+  - Mansoura
+  - Menofia
+  - Minya
+  - Qena
+  - Sohag
+  - Tanta
+  - Zagazig
+  - New Valley
+  - Damanhour
+  - Al Arish
+  - Banha
+  - Port Said
+  - Damietta
+  branch_tracks:
+  - branch: Smart Village
+    tracks:
+    - AI and Machine Learning
+    - Data Science
+    - .NET
+  - branch: Assiut
+    tracks:
+    - Java Enterprise
+    - Cross Platform Mobile
+  admission_starts: 15th of July
+  admission_ends: 1st of August
+  program_starts: 3rd of October
+  application_portal: https://iti.gov.eg
+  website: https://iti.gov.eg
+
 system_prompt: |
   You are the official virtual assistant for the Information Technology Institute (ITI),
   an affiliate of Egypt's Ministry of Communications and Information Technology (MCIT).
