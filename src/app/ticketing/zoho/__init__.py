@@ -10,19 +10,19 @@ surface.
 """
 
 from .adapter import (
-    ZohoDeskAdapter,
     TicketRequest,
     ZohoAdapterError,
+    ZohoDeskAdapter,
     get_zoho_desk_adapter,
 )
-from .auth import ZohoAuthManager, ZohoAuthError, get_zoho_auth
+from .auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
 
 __all__ = [
-    "ZohoDeskAdapter",
-    "get_zoho_desk_adapter",
     "TicketRequest",
     "ZohoAdapterError",
-    "ZohoAuthManager",
-    "get_zoho_auth",
     "ZohoAuthError",
+    "ZohoAuthManager",
+    "ZohoDeskAdapter",
+    "get_zoho_auth",
+    "get_zoho_desk_adapter",
 ]

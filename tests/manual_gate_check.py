@@ -34,11 +34,14 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from sqlalchemy import text  # noqa: E402
+from sqlalchemy import text
 
-from app.agent.tools._session import session_factory  # noqa: E402
-from app.agent.tools.definitions import _get_tickets_from_db_impl  # noqa: E402
-from app.agent.tools.verification import _request_otp_impl, _verify_otp_impl  # noqa: E402
+from app.agent.tools._session import session_factory
+from app.agent.tools.definitions import _get_tickets_from_db_impl
+from app.agent.tools.verification import (
+    _request_otp_impl,
+    _verify_otp_impl,
+)
 
 THREAD = "manual-check-thread"
 OTHER_THREAD = "manual-check-other-thread"

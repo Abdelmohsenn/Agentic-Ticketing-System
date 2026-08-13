@@ -28,7 +28,7 @@ from __future__ import annotations
 import logging
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from enum import Enum
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -49,7 +49,7 @@ _NO_EMAIL_ON_FILE = (
 
 
 def _utc_now() -> datetime:
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def generate_code(length: int | None = None) -> str:
@@ -137,7 +137,9 @@ async def request_otp(
         logger.warning("OTP requested for %s but no email is on file", national_id)
         return RequestResult(RequestOutcome.NO_EMAIL_ON_FILE, _NO_EMAIL_ON_FILE)
 
-    return await _issue_code(session, national_id=national_id, email=user.email, now=now, s=settings)
+    return await _issue_code(
+        session, national_id=national_id, email=user.email, now=now, s=settings
+    )
 
 
 async def _issue_code(
@@ -334,9 +336,7 @@ async def is_verified(
     """
     now = now or _utc_now()
 
-    grant = await otp_repo.get_verification(
-        session, thread_id=thread_id, national_id=national_id
-    )
+    grant = await otp_repo.get_verification(session, thread_id=thread_id, national_id=national_id)
     if grant is None:
         return False
 

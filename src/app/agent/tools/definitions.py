@@ -17,21 +17,12 @@ from __future__ import annotations
 import logging
 import re
 from enum import Enum
-from typing import Optional, Union
 
 from langchain_core.runnables import RunnableConfig
 from langchain_core.tools import StructuredTool
 from pydantic import BaseModel, Field, field_validator
 
-from app.ticketing import get_zoho_desk_adapter, TicketRequest, ZohoAdapterError
-from app.repositories import tickets as ticket_repo
-from app.auth import otp_service
 from app.agent.tools._session import session_factory as _session_factory
-from app.agent.tools.verification import (
-    request_otp_tool,
-    thread_id_from,
-    verify_otp_tool,
-)
 from app.agent.tools.normalizer import (
     normalize_classification,
     normalize_email,
@@ -39,6 +30,14 @@ from app.agent.tools.normalizer import (
     normalize_phone,
     normalize_program_name,
 )
+from app.agent.tools.verification import (
+    request_otp_tool,
+    thread_id_from,
+    verify_otp_tool,
+)
+from app.auth import otp_service
+from app.repositories import tickets as ticket_repo
+from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +56,7 @@ _NOT_VERIFIED = (
 # ----------------------------------------------------------------------
 # Pydantic models for tool input validation
 # ----------------------------------------------------------------------
+
 
 class ProgramName(str, Enum):
     HACKATHON = "Hackathon"
@@ -115,7 +115,9 @@ class CreateTicketInput(BaseModel):
     subject: str = Field(description="Short summary of the issue, a few words.")
     description: str = Field(description="The full issue, in the applicant's own words.")
     program_name: ProgramName = Field(description="Which ITI program this relates to.")
-    classification: Classification = Field(description="The ticket category, matching ITI's exact classification list.")
+    classification: Classification = Field(
+        description="The ticket category, matching ITI's exact classification list."
+    )
     # Required, not optional. The verification gate is keyed on this id, so an
     # optional one could be omitted to skip the gate entirely.
     personal_id: str = Field(description="Applicant's national/personal ID (14 digits).")
@@ -161,12 +163,16 @@ class GetTicketFromZohoInput(BaseModel):
 
 class GetTicketsFromDbInput(BaseModel):
     national_id: str = Field(description="The user's 14-digit national ID.")
-    status: Optional[TicketStatus] = Field(default=None, description="Optional filter by ticket status.")
+    status: TicketStatus | None = Field(
+        default=None, description="Optional filter by ticket status."
+    )
     # Typed as str|int because some providers (Groq) validate tool arguments
     # against this schema and reject the call outright when the model emits
     # "10" instead of 10. Accepting both and coercing keeps a formatting slip
     # from failing the whole request.
-    limit: Union[int, str] = Field(default=10, description="Maximum number of tickets to return (default 10).")
+    limit: int | str = Field(
+        default=10, description="Maximum number of tickets to return (default 10)."
+    )
 
     @field_validator("limit", mode="before")
     @classmethod
@@ -184,12 +190,11 @@ class GetTicketsFromDbInput(BaseModel):
         return normalize_national_id(v) if isinstance(v, str) else v
 
 
-
-
 # ----------------------------------------------------------------------
 # Handlers — execute tool calls via the Zoho adapter.
 # Each handler takes validated Pydantic input and returns a string result.
 # ----------------------------------------------------------------------
+
 
 class ToolExecutionError(Exception):
     """Raised when a tool call fails to execute."""
@@ -213,12 +218,33 @@ _REQUIRED_TICKET_FIELDS = (
 # Placeholder guard
 
 _PLACEHOLDER_VALUES = {
-    "n/a", "na", "none", "null", "nil", "unknown", "not provided",
-    "not specified", "not given", "missing", "tbd", "todo", "string",
-    "example", "test", "-", "--", "...",
-    "user@example.com", "example@example.com", "test@test.com",
-    "email@example.com", "john.doe@example.com",
-    "john doe", "jane doe", "full name", "your name",
+    "n/a",
+    "na",
+    "none",
+    "null",
+    "nil",
+    "unknown",
+    "not provided",
+    "not specified",
+    "not given",
+    "missing",
+    "tbd",
+    "todo",
+    "string",
+    "example",
+    "test",
+    "-",
+    "--",
+    "...",
+    "user@example.com",
+    "example@example.com",
+    "test@test.com",
+    "email@example.com",
+    "john.doe@example.com",
+    "john doe",
+    "jane doe",
+    "full name",
+    "your name",
 }
 
 # Catches the "user's email" / "the applicant's phone number" family, where
@@ -233,13 +259,24 @@ _PLACEHOLDER_PATTERN = re.compile(
 
 # Bare field labels used as the value, e.g. "program name", "national id".
 _FIELD_LABEL_VALUES = {
-    "name", "contact name", "full name", "email", "email address",
-    "phone", "phone number", "national id", "personal id", "id",
-    "program", "program name", "subject", "description",
+    "name",
+    "contact name",
+    "full name",
+    "email",
+    "email address",
+    "phone",
+    "phone number",
+    "national id",
+    "personal id",
+    "id",
+    "program",
+    "program name",
+    "subject",
+    "description",
 }
 
 
-def _is_placeholder(value: Optional[str]) -> bool:
+def _is_placeholder(value: str | None) -> bool:
     """True when the value is empty, a known filler, or an echoed field label."""
     if value is None:
         return True
@@ -270,7 +307,7 @@ def _validate_ticket_input(
     email: str,
     phone: str,
     description: str,
-    personal_id: Optional[str],
+    personal_id: str | None,
 ) -> list[str]:
     """Returns a list of field names the model did not genuinely collect."""
     problems: list[str] = []
@@ -333,9 +370,7 @@ async def _create_ticket_impl(
         return _NOT_VERIFIED.format(national_id=personal_id)
 
     async with _session_factory() as session:
-        if not await otp_service.is_verified(
-            session, thread_id=thread_id, national_id=personal_id
-        ):
+        if not await otp_service.is_verified(session, thread_id=thread_id, national_id=personal_id):
             logger.info("create_ticket refused, chat not verified")
             return _NOT_VERIFIED.format(national_id=personal_id)
 
@@ -412,8 +447,8 @@ async def _get_ticket_from_zoho_impl(ticket_id: str) -> str:
 
 async def _get_tickets_from_db_impl(
     national_id: str,
-    status: Optional[TicketStatus] = None,
-    limit: Union[int, str] = 10,
+    status: TicketStatus | None = None,
+    limit: int | str = 10,
     # Must be annotated exactly `RunnableConfig`. LangChain matches the
     # annotation to decide whether to inject the runtime config;
     # `RunnableConfig | None` does not match, so config would silently arrive
@@ -536,6 +571,7 @@ tools = [
 # ----------------------------------------------------------------------
 # Legacy handlers for backward compatibility with execute_tool_call
 # ----------------------------------------------------------------------
+
 
 async def handle_create_ticket(arguments: dict, session=None, config=None) -> dict:
     """Programmatic entry point for create_ticket.

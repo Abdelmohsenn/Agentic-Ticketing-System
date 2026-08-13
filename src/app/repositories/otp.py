@@ -77,9 +77,7 @@ async def create_code(
     return row
 
 
-async def get_latest_code(
-    session: AsyncSession, national_id: str
-) -> OtpCodeTable | None:
+async def get_latest_code(session: AsyncSession, national_id: str) -> OtpCodeTable | None:
     """The most recent code for this user, used or not, expired or not.
 
     Used for the resend cooldown, which cares about when we last sent
@@ -94,9 +92,7 @@ async def get_latest_code(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-async def get_latest_live_code(
-    session: AsyncSession, national_id: str
-) -> OtpCodeTable | None:
+async def get_latest_live_code(session: AsyncSession, national_id: str) -> OtpCodeTable | None:
     """The most recent code that has not been used or cancelled yet.
 
     Expiry is deliberately not filtered here. An expired code and no code at all
@@ -166,9 +162,7 @@ async def consume_code(session: AsyncSession, otp_id: int, *, at: datetime) -> b
     return result.rowcount == 1
 
 
-async def invalidate_codes(
-    session: AsyncSession, national_id: str, *, at: datetime
-) -> int:
+async def invalidate_codes(session: AsyncSession, national_id: str, *, at: datetime) -> int:
     """Cancel every live code for this user. Returns how many were cancelled.
 
     Called before issuing a new code, so a user only ever has one working code.
@@ -243,9 +237,7 @@ async def get_verification(
     return (await session.execute(stmt)).scalar_one_or_none()
 
 
-async def revoke_verification(
-    session: AsyncSession, *, thread_id: str, national_id: str
-) -> bool:
+async def revoke_verification(session: AsyncSession, *, thread_id: str, national_id: str) -> bool:
     """Drop a verification early. Returns False if there was nothing to drop."""
     row = await get_verification(session, thread_id=thread_id, national_id=national_id)
     if row is None:

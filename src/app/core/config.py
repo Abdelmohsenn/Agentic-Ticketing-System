@@ -39,10 +39,12 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(default=1024, alias="EMBEDDING_DIM")
 
     # --- Retrieval ---
-    top_k: int = Field(default=3, alias="TOP_K")
+    top_k: int = Field(default=10, alias="TOP_K")
 
     # --- LLM ---
-    llm_provider: Literal["openai", "ollama", "groq", "openrouter"] = Field(default="ollama", alias="LLM_PROVIDER")
+    llm_provider: Literal["openai", "ollama", "groq", "openrouter"] = Field(
+        default="ollama", alias="LLM_PROVIDER"
+    )
     llm_model: str = Field(default="llama3.2:1b", alias="LLM_MODEL")
     llm_temperature: float = Field(default=0.2, alias="LLM_TEMPERATURE")
 

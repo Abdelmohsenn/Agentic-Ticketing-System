@@ -1,10 +1,10 @@
-import smtplib
-import imaplib
 import email
+import imaplib
+import smtplib
 import time
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from email.header import decode_header
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
 from app.core.config import get_settings
 
@@ -65,8 +65,10 @@ class EmailService:
             print(f"Email sent successfully to {receiver_email}")
             return True
         except smtplib.SMTPAuthenticationError:
-            print("Failed to send email: authentication failed. Check SENDER_EMAIL/SENDER_PASSWORD "
-                  "(must be a Gmail App Password, not your normal password).")
+            print(
+                "Failed to send email: authentication failed. Check SENDER_EMAIL/SENDER_PASSWORD "
+                "(must be a Gmail App Password, not your normal password)."
+            )
             return False
         except Exception as e:
             print(f"Failed to send email: {e}")
@@ -82,7 +84,7 @@ class EmailService:
         if not s:
             return ""
         decoded_parts = decode_header(s)
-        return ''.join(
+        return "".join(
             part.decode(enc or "utf-8") if isinstance(part, bytes) else part
             for part, enc in decoded_parts
         )
@@ -134,12 +136,14 @@ class EmailService:
                 raw_email = msg_data[0][1]
                 msg = email.message_from_bytes(raw_email)
 
-                results.append({
-                    "id": eid.decode(),
-                    "from": self._decode_mime_words(msg.get("From")),
-                    "subject": self._decode_mime_words(msg.get("Subject")),
-                    "body": self._get_email_body(msg).strip(),
-                })
+                results.append(
+                    {
+                        "id": eid.decode(),
+                        "from": self._decode_mime_words(msg.get("From")),
+                        "subject": self._decode_mime_words(msg.get("Subject")),
+                        "body": self._get_email_body(msg).strip(),
+                    }
+                )
                 # Mark seen so the next poll does not pick it up again.
                 mail.store(eid, "+FLAGS", "\\Seen")
 
@@ -159,8 +163,10 @@ class EmailService:
         email dict ({"id", "from", "subject", "body"}). If not provided,
         emails are just printed to console.
         """
-        print(f"Listening for new emails on {self.sender_email} "
-              f"every {self.check_interval_seconds}s...")
+        print(
+            f"Listening for new emails on {self.sender_email} "
+            f"every {self.check_interval_seconds}s..."
+        )
         while True:
             # Only the emails from this poll — never re-process old ones.
             new_emails = self.fetch_unseen_emails()
@@ -173,5 +179,3 @@ class EmailService:
                 self.send_email(mail_item["from"], response_subject, response_body)
 
             time.sleep(self.check_interval_seconds)
-
-

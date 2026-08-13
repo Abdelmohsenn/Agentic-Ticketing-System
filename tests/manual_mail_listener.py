@@ -23,7 +23,7 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from app.channels.email.handler import EmailService  # noqa: E402
+from app.channels.email.handler import EmailService
 
 
 def main() -> int:

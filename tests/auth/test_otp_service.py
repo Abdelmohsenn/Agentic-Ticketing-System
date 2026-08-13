@@ -116,9 +116,7 @@ async def test_a_record_with_no_email_says_so(session, otp_settings, outbox):
     assert outbox == []
 
 
-async def test_we_never_claim_to_have_sent_a_code_we_did_not_send(
-    session, otp_settings, outbox
-):
+async def test_we_never_claim_to_have_sent_a_code_we_did_not_send(session, otp_settings, outbox):
     """The one rule that must hold across every refusal path."""
     for national_id in (MISSING_NATIONAL_ID, "30001019876543"):
         if national_id != MISSING_NATIONAL_ID:
@@ -180,9 +178,7 @@ async def test_the_sent_message_names_the_record_not_the_user(
 async def test_the_stored_code_is_the_one_that_was_emailed(
     session, user: UserTable, otp_settings, outbox
 ):
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
 
     stored = await otp_repo.get_latest_live_code(session, user.user_national_id)
     assert stored is not None
@@ -190,13 +186,9 @@ async def test_the_stored_code_is_the_one_that_was_emailed(
     assert stored.sent_to == EMAIL
 
 
-async def test_the_reply_hides_most_of_the_address(
-    session, user: UserTable, otp_settings, outbox
-):
+async def test_the_reply_hides_most_of_the_address(session, user: UserTable, otp_settings, outbox):
     """The user should recognise their own inbox. Nobody else should learn it."""
-    result = await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    result = await otp_service.request_otp(session, national_id=user.user_national_id)
 
     assert EMAIL not in result.message
     masked = result.masked_email
@@ -213,9 +205,7 @@ async def test_a_failed_send_leaves_no_live_code(
     session, user: UserTable, otp_settings, broken_outbox
 ):
     """A code nobody received must not sit there working."""
-    result = await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    result = await otp_service.request_otp(session, national_id=user.user_national_id)
 
     assert result.outcome is RequestOutcome.SEND_FAILED
     assert await otp_repo.get_latest_live_code(session, user.user_national_id) is None
@@ -226,17 +216,11 @@ async def test_a_failed_send_leaves_no_live_code(
 # ---------------------------------------------------------------------------
 
 
-async def test_asking_twice_at_once_only_sends_once(
-    session, user: UserTable, otp_settings, outbox
-):
+async def test_asking_twice_at_once_only_sends_once(session, user: UserTable, otp_settings, outbox):
     """Otherwise anyone who knows both details can flood a stranger's inbox,
     and our Gmail account gets suspended."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
-    second = await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
+    second = await otp_service.request_otp(session, national_id=user.user_national_id)
 
     assert second.outcome is RequestOutcome.COOLDOWN
     assert second.retry_after_seconds is not None
@@ -246,26 +230,18 @@ async def test_asking_twice_at_once_only_sends_once(
 async def test_a_new_code_is_allowed_once_the_cooldown_passes(
     session, user: UserTable, otp_settings, outbox
 ):
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     later = utc_now() + timedelta(seconds=90)
 
-    second = await otp_service.request_otp(
-        session, national_id=user.user_national_id, now=later
-    )
+    second = await otp_service.request_otp(session, national_id=user.user_national_id, now=later)
 
     assert second.sent
     assert len(outbox) == 2
 
 
-async def test_resending_kills_the_previous_code(
-    session, user: UserTable, otp_settings, outbox
-):
+async def test_resending_kills_the_previous_code(session, user: UserTable, otp_settings, outbox):
     """Two working codes at once would double the chance of a lucky guess."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     first_code = outbox[0]["code"]
 
     await otp_service.request_otp(
@@ -359,9 +335,7 @@ async def test_verifying_without_a_code_is_refused(session, user: UserTable, otp
 
 
 async def test_the_right_code_verifies_the_chat(session, user: UserTable, otp_settings, outbox):
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
 
     result = await otp_service.verify_otp(
         session,
@@ -378,9 +352,7 @@ async def test_the_right_code_verifies_the_chat(session, user: UserTable, otp_se
 
 async def test_surrounding_spaces_are_forgiven(session, user: UserTable, otp_settings, outbox):
     """People paste codes out of an email and bring whitespace with them."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
 
     result = await otp_service.verify_otp(
         session,
@@ -394,9 +366,7 @@ async def test_surrounding_spaces_are_forgiven(session, user: UserTable, otp_set
 
 async def test_a_code_cannot_be_used_twice(session, user: UserTable, otp_settings, outbox):
     """Someone who sees the code later must not be able to replay it."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     code = outbox[0]["code"]
 
     first = await otp_service.verify_otp(
@@ -411,9 +381,7 @@ async def test_a_code_cannot_be_used_twice(session, user: UserTable, otp_setting
 
 
 async def test_a_wrong_code_counts_down(session, user: UserTable, otp_settings, outbox):
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
 
     first = await otp_service.verify_otp(
         session, thread_id=THREAD, national_id=user.user_national_id, code="000000"
@@ -432,9 +400,7 @@ async def test_guessing_too_often_kills_the_code(session, user: UserTable, otp_s
 
     Without it, six digits is a million guesses and a script gets there.
     """
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     real_code = outbox[0]["code"]
 
     for _ in range(3):
@@ -458,9 +424,7 @@ async def test_an_expired_code_is_refused_and_replaced(
     session, user: UserTable, otp_settings, outbox
 ):
     """The flow asks for this: expiry gets its own message and a fresh code."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     code = outbox[0]["code"]
     too_late = utc_now() + timedelta(minutes=8)
 
@@ -487,9 +451,7 @@ async def test_the_replacement_still_respects_the_cooldown(
     """Otherwise guessing late on purpose becomes a way to mail-bomb someone."""
     monkeypatch.setattr(otp_settings, "otp_resend_cooldown_seconds", 3600)
 
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
 
     result = await otp_service.verify_otp(
         session,
@@ -515,9 +477,7 @@ async def test_a_fresh_chat_is_not_verified(session, user: UserTable, otp_settin
 
 
 async def test_verification_runs_out(session, user: UserTable, otp_settings, outbox):
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     await otp_service.verify_otp(
         session,
         thread_id=THREAD,
@@ -540,9 +500,7 @@ async def test_verifying_one_chat_does_not_verify_another(
     session, user: UserTable, otp_settings, outbox
 ):
     """A verified web session must not unlock the same person's WhatsApp chat."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     await otp_service.verify_otp(
         session,
         thread_id=THREAD,
@@ -560,9 +518,7 @@ async def test_being_verified_does_not_unlock_another_person(
 ):
     """The gate is per person, not per chat. Verifying as Nour must not let the
     same chat read Omar's tickets."""
-    await otp_service.request_otp(
-        session, national_id=user.user_national_id
-    )
+    await otp_service.request_otp(session, national_id=user.user_national_id)
     await otp_service.verify_otp(
         session,
         thread_id=THREAD,

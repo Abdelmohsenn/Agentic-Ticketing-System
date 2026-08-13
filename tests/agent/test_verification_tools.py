@@ -99,9 +99,7 @@ async def test_tickets_are_refused_without_verification(
 ):
     """Knowing the national id must not be enough. This is the hole the whole
     feature exists to close."""
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
     # Nothing about the real ticket may leak, not even its existence.
@@ -114,9 +112,7 @@ async def test_tickets_are_returned_once_verified(
 ):
     await _verify(session, user, outbox)
 
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert not out.startswith("REFUSED")
     assert ticket.ticket_id in out
@@ -177,9 +173,7 @@ async def test_the_gate_closes_again_when_verification_expires(
     grant.verified_until = utc_now() - timedelta(minutes=1)
     await session.flush()
 
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
 
@@ -424,9 +418,7 @@ async def test_a_wrong_code_does_not_verify(
 ):
     await verification._request_otp_impl(user.user_national_id)
 
-    await verification._verify_otp_impl(
-        user.user_national_id, "000000", config=cfg(THREAD)
-    )
+    await verification._verify_otp_impl(user.user_national_id, "000000", config=cfg(THREAD))
 
     assert not await otp_service.is_verified(
         session, thread_id=THREAD, national_id=user.user_national_id

@@ -67,9 +67,7 @@ async def send_otp_email(receiver_email: str, code: str, *, ttl_minutes: int) ->
             "SENDER_PASSWORD has to be a Gmail App Password."
         )
 
-    msg = _build_message(
-        sender=sender, receiver=receiver_email, code=code, ttl_minutes=ttl_minutes
-    )
+    msg = _build_message(sender=sender, receiver=receiver_email, code=code, ttl_minutes=ttl_minutes)
 
     try:
         await asyncio.to_thread(
