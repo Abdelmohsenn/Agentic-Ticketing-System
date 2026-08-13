@@ -94,6 +94,15 @@ class Settings(BaseSettings):
     # How long a chat stays verified after a correct code.
     otp_verified_ttl_minutes: int = Field(default=30, alias="OTP_VERIFIED_TTL_MINUTES")
 
+    # --- Ragas evaluation (scripts/evaluate_rag.py) ---
+    # Judge LLM for ragas metrics, kept separate from the app's own LLM_PROVIDER
+    # so the eval always runs against the same model regardless of what the
+    # app is currently configured with. Ollama Cloud is just Ollama's hosted
+    # API: same client, a base URL of https://ollama.com, and a bearer token.
+    ragas_llm_model: str = Field(default="gpt-oss:20b", alias="RAGAS_LLM_MODEL")
+    ollama_cloud_base_url: str = Field(default="https://ollama.com", alias="OLLAMA_CLOUD_BASE_URL")
+    ollama_cloud_api_key: str | None = Field(default=None, alias="OLLAMA_CLOUD_API_KEY")
+
     # --- Zoho Desk ---
     zoho_client_id: str | None = Field(default=None, alias="ZOHO_CLIENT_ID")
     zoho_client_secret: str | None = Field(default=None, alias="ZOHO_CLIENT_SECRET")
