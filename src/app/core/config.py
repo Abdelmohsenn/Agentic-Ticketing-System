@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     # a similarly small job, so the same cheap model usually suffices.
     extractor_model_name: str | None = Field(default=None, alias="EXTRACTOR_MODEL_NAME")
 
+    # Model used to rewrite follow-up questions into standalone search queries.
+    # Falls back to the RAG-gate model, then llm_model.
+    query_rewrite_model_name: str | None = Field(default=None, alias="QUERY_REWRITE_MODEL_NAME")
+
     # --- Messenger ---
     fb_page_access_token: str | None = Field(default=None, alias="FB_PAGE_ACCESS_TOKEN")
     fb_verify_token: str | None = Field(default=None, alias="FB_VERIFY_TOKEN")

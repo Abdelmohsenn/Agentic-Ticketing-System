@@ -7,6 +7,7 @@ does, then runs everything through the ITI Assistant agent.
 """
 
 import logging
+from collections import defaultdict, deque
 
 from app.agent.agent import build_agent
 from app.agent.llm import get_llm
@@ -15,8 +16,11 @@ from app.core.config import get_settings
 from app.core.container import get_session
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
+from app.agent.query_rewrite import rewrite_query
 
 logger = logging.getLogger(__name__)
+
+_HISTORY_MAXLEN = 4
 
 # Shown when the model emits a tool call the provider rejects. Providers such
 # as Groq validate tool arguments server-side and return 400 before the tool
@@ -33,6 +37,9 @@ class ITI_Assistant:
         self.settings = get_settings()
         self._agent = build_agent()
         self._rag_gate_llm = get_llm(self.settings.rag_gate_model_name or self.settings.llm_model)
+        self._history: dict[str, deque[tuple[str, str]]] = defaultdict(
+            lambda: deque(maxlen=_HISTORY_MAXLEN)
+        )
 
     def needs_retrieval(self, question: str) -> bool:
         prompt = RAG_GATE_PROMPT.format(message=question)
@@ -52,9 +59,18 @@ class ITI_Assistant:
         return "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
 
     async def answer(self, question: str, session_id: str) -> str:
+        history = self._history[session_id]
         needs = self.needs_retrieval(question)
-        context = await self.retrieve_context(question) if needs else ""
+
+        context = ""
+        search_query = question
+        if needs:
+            search_query = rewrite_query(question, list(history))
+            context = await self.retrieve_context(search_query)
+
         print(f"Boolean is {needs} \n Retrieved context:\n{context}\n")  # Debugging output
+        if search_query != question:
+            print(f"Rewritten query: {search_query}\n")
 
         content = question if not context else f"Context:\n{context}\n\nQuestion:\n{question}"
 
@@ -67,4 +83,12 @@ class ITI_Assistant:
             logger.exception("Agent invocation failed for session %s", session_id)
             return _TOOL_CALL_FAILED_MESSAGE
 
-        return response["messages"][-1].content
+        answer = response["messages"][-1].content
+        history.append(("user", question))
+        history.append(("assistant", answer))
+        # with open("history.txt", "a", encoding="utf-8") as f:
+        #     f.write(f"Session {session_id}:\n")
+        #     for role, text in history:
+        #         f.write(f"{role}: {text}\n")
+        #     f.write("\n")
+        return answer
