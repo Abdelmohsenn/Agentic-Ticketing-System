@@ -414,8 +414,17 @@ async def test_two_users_may_share_an_email(session, user: UserTable):
 
 
 async def test_national_id_still_has_to_be_unique(session, user: UserTable):
-    """Guard against the email column loosening the primary key by accident."""
+    """Guard against the email column loosening the primary key by accident.
+
+    The user is expunged first so the duplicate is caught by Postgres, not by
+    SQLAlchemy's identity map. Without that, the session already holds a row
+    with this primary key, and it complains before any SQL is sent. The test
+    would then pass even if the database had no constraint at all, which is the
+    same reason the cascade tests here use raw SQL.
+    """
     from app.repositories.errors import DuplicateUserError
+
+    session.expunge(user)
 
     with pytest.raises(DuplicateUserError):
         await user_repo.create_user(

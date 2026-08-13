@@ -42,6 +42,22 @@ def verified_chat():
 
 
 @pytest.fixture
+def unverified_chat():
+    """Make the identity gate answer 'no' without touching the database.
+
+    Stubbing the 'no' matters as much as the 'yes'. Left unstubbed, is_verified
+    runs a real query against otp_verifications in the database DATABASE_URL
+    points at. That passes on a laptop where alembic has been run, and fails in
+    CI where the database is empty, which is exactly what happened.
+    """
+    with patch(
+        "app.agent.tools.definitions.otp_service.is_verified",
+        AsyncMock(return_value=False),
+    ):
+        yield
+
+
+@pytest.fixture
 def mock_settings():
     """Mock settings with Zoho configuration."""
     settings = Mock()
@@ -503,6 +519,7 @@ class TestToolHandlers:
         self,
         sample_ticket_request,
         sample_zoho_ticket_response,
+        unverified_chat,
     ):
         """The handler is a second door into create_ticket and must not bypass
         the identity gate. No verification, no ticket, and Zoho is never called.
