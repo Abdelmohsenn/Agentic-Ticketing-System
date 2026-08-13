@@ -1,14 +1,12 @@
-import smtplib
-import imaplib
 import email
-import os
+import imaplib
+import smtplib
 import time
-from email.mime.text import MIMEText
-from email.mime.multipart import MIMEMultipart
 from email.header import decode_header
-from dotenv import load_dotenv
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
 
-load_dotenv()
+from app.core.config import get_settings
 
 
 class EmailService:
@@ -17,18 +15,22 @@ class EmailService:
     incoming emails (IMAP) on a single Gmail account.
     """
 
-    def __init__(self):
-        self.sender_email = os.getenv("SENDER_EMAIL")
-        self.sender_password = os.getenv("SENDER_PASSWORD")
+    def __init__(self, settings=None):
+        # Read through Settings rather than os.getenv. Every value has a
+        # default there, so a line missing from .env falls back instead of
+        # raising TypeError on int(None) the moment this class is constructed.
+        settings = settings or get_settings()
 
-        self.smtp_server = os.getenv("SMTP_SERVER")
-        self.smtp_port = int(os.getenv("SMTP_PORT"))
+        self.sender_email = settings.sender_email
+        self.sender_password = settings.sender_password
 
-        self.imap_server = os.getenv("IMAP_SERVER")
-        self.imap_port = int(os.getenv("IMAP_PORT"))
-        
+        self.smtp_server = settings.smtp_server
+        self.smtp_port = settings.smtp_port
 
-        self.check_interval_seconds = int(os.getenv("CHECK_INTERVAL_SECONDS"))
+        self.imap_server = settings.imap_server
+        self.imap_port = settings.imap_port
+
+        self.check_interval_seconds = settings.check_interval_seconds
 
         if not self.sender_email or not self.sender_password:
             print("Warning: SENDER_EMAIL or SENDER_PASSWORD missing from environment (.env).")
@@ -63,8 +65,10 @@ class EmailService:
             print(f"Email sent successfully to {receiver_email}")
             return True
         except smtplib.SMTPAuthenticationError:
-            print("Failed to send email: authentication failed. Check SENDER_EMAIL/SENDER_PASSWORD "
-                  "(must be a Gmail App Password, not your normal password).")
+            print(
+                "Failed to send email: authentication failed. Check SENDER_EMAIL/SENDER_PASSWORD "
+                "(must be a Gmail App Password, not your normal password)."
+            )
             return False
         except Exception as e:
             print(f"Failed to send email: {e}")
@@ -80,7 +84,7 @@ class EmailService:
         if not s:
             return ""
         decoded_parts = decode_header(s)
-        return ''.join(
+        return "".join(
             part.decode(enc or "utf-8") if isinstance(part, bytes) else part
             for part, enc in decoded_parts
         )
@@ -132,12 +136,14 @@ class EmailService:
                 raw_email = msg_data[0][1]
                 msg = email.message_from_bytes(raw_email)
 
-                results.append({
-                    "id": eid.decode(),
-                    "from": self._decode_mime_words(msg.get("From")),
-                    "subject": self._decode_mime_words(msg.get("Subject")),
-                    "body": self._get_email_body(msg).strip(),
-                })
+                results.append(
+                    {
+                        "id": eid.decode(),
+                        "from": self._decode_mime_words(msg.get("From")),
+                        "subject": self._decode_mime_words(msg.get("Subject")),
+                        "body": self._get_email_body(msg).strip(),
+                    }
+                )
                 # Mark seen so the next poll does not pick it up again.
                 mail.store(eid, "+FLAGS", "\\Seen")
 
@@ -157,8 +163,10 @@ class EmailService:
         email dict ({"id", "from", "subject", "body"}). If not provided,
         emails are just printed to console.
         """
-        print(f"Listening for new emails on {self.sender_email} "
-              f"every {self.check_interval_seconds}s...")
+        print(
+            f"Listening for new emails on {self.sender_email} "
+            f"every {self.check_interval_seconds}s..."
+        )
         while True:
             # Only the emails from this poll — never re-process old ones.
             new_emails = self.fetch_unseen_emails()
@@ -171,5 +179,3 @@ class EmailService:
                 self.send_email(mail_item["from"], response_subject, response_body)
 
             time.sleep(self.check_interval_seconds)
-
-

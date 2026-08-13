@@ -17,7 +17,7 @@ Run these five commands in the project folder:
 
 ```bash
 cp .env.example .env
-docker compose up -d
+docker compose up -d postgres  # remove postgres to run ollama
 uv sync --all-groups
 uv run alembic upgrade head
 uv run pytest

@@ -18,6 +18,7 @@ __pycache__/
 .ruff_cache/
 .coverage
 .coverage.*
+coverage.xml
 htmlcov/
 .tox/
 .nox/
@@ -63,4 +64,4 @@ src/app/rag/CLAUDE.md
 src/app/repositories/CLAUDE.md
 .claude/
 
-
+.streamlit

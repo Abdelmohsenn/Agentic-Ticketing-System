@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import PlainTextResponse
 
 from app.assistant import ITI_Assistant
+
 from .client import send_message
 from .security import verify_signature
 

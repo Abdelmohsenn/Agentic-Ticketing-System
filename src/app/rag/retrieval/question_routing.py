@@ -27,9 +27,7 @@ SECTION_KEYWORDS: dict[str, list[str]] = {
 }
 
 
-async def detect_track_filter(
-    retriever: PgVectorRetriever, question: str
-) -> dict[str, str] | None:
+async def detect_track_filter(retriever: PgVectorRetriever, question: str) -> dict[str, str] | None:
     """Match a known track name mentioned in the question so retrieval can be scoped to it."""
     question_lower = question.lower()
     known_tracks = await retriever.list_metadata_values("track")

@@ -22,7 +22,7 @@ from __future__ import annotations
 
 import logging
 import re
-from typing import Optional, Type, TypeVar
+from typing import TypeVar
 
 from app.core.config import get_settings
 
@@ -43,7 +43,6 @@ _PROGRAM_ALIASES = {
     "camp": "Intensive Code Camp",
     "معسكر البرمجة المكثف": "Intensive Code Camp",
     "المعسكر": "Intensive Code Camp",
-
     "9 month": "9-month",
     "9 months": "9-month",
     "9month": "9-month",
@@ -53,28 +52,22 @@ _PROGRAM_ALIASES = {
     "التسعة شهور": "9-month",
     "برنامج ال 9 شهور": "9-month",
     "9 شهور": "9-month",
-
     "eme": "Egypt Makes Electronics",
     "egypt makes electronics": "Egypt Makes Electronics",
     "مصر تصنع الإلكترونيات": "Egypt Makes Electronics",
-
     "eme undergraduates": "Egypt Makes Electronics (Undergraduates)",
     "eme undergrad": "Egypt Makes Electronics (Undergraduates)",
     "egypt makes electronics undergraduates": "Egypt Makes Electronics (Undergraduates)",
     "egypt makes electronics undergrad": "Egypt Makes Electronics (Undergraduates)",
-
     "mahara": "Mahara Tech",
     "mahara tech": "Mahara Tech",
     "مهارة تك": "Mahara Tech",
     "مهارة": "Mahara Tech",
-
     "summer": "Summer Training",
     "summer training": "Summer Training",
     "التدريب الصيفي": "Summer Training",
-
     "hackathon": "Hackathon",
     "هاكاثون": "Hackathon",
-
     "business": "Business Department",
     "business department": "Business Department",
     "قسم الأعمال": "Business Department",
@@ -87,7 +80,6 @@ _CLASSIFICATION_ALIASES = {
     "login problem": "Login Issues",
     "مشكلة في تسجيل الدخول": "Login Issues",
     "مشكلة الدخول": "Login Issues",
-
     "forgot password": "Forget Password",
     "forget password": "Forget Password",
     "password reset": "Forget Password",
@@ -95,36 +87,29 @@ _CLASSIFICATION_ALIASES = {
     "نسيت كلمة السر": "Forget Password",
     "نسيت الباسورد": "Forget Password",
     "استعادة كلمة المرور": "Forget Password",
-
     "exam issue": "Exam Issues",
     "missed exam": "Exam Issues",
     "missed my exam": "Exam Issues",
     "exam problem": "Exam Issues",
     "مشكلة في الامتحان": "Exam Issues",
     "مشكلة الامتحان": "Exam Issues",
-
     "exam postponement": "Exam Postponement",
     "postpone exam": "Exam Postponement",
     "تأجيل الامتحان": "Exam Postponement",
-
     "interview postponement": "Interview Postponement",
     "postpone interview": "Interview Postponement",
     "تأجيل المقابلة": "Interview Postponement",
-
     "certificate": "Certificate Request",
     "certificate request": "Certificate Request",
     "طلب شهادة": "Certificate Request",
     "شهادة": "Certificate Request",
-
     "duplicate id": "Duplicate ID",
     "رقم قومي مكرر": "Duplicate ID",
-
     "grievance": "تظلمات",
     "grievances": "تظلمات",
     "appeal": "تظلمات",
     "تظلم": "تظلمات",
     "تظلمات": "تظلمات",
-
     "change track": "Change Track",
     "تغيير التراك": "Change Track",
     "delete track": "Deleting Track",
@@ -133,11 +118,9 @@ _CLASSIFICATION_ALIASES = {
     "track availability": "Track Availability",
     "change specialization": "Change Specialization",
     "تغيير التخصص": "Change Specialization",
-
     "verification problem": "Verification Problem",
     "verification issue": "Verification Problem",
     "مشكلة في التحقق": "Verification Problem",
-
     "update data": "Update Data",
     "تعديل البيانات": "Update Data",
     "waiting education data": "Waiting Education Data",
@@ -162,7 +145,7 @@ def _fold(value: str) -> str:
     return v.strip()
 
 
-def _match_enum(value: str, enum_cls: Type[E]) -> Optional[E]:
+def _match_enum(value: str, enum_cls: type[E]) -> E | None:
     """Exact, then folded, match against the enum's members."""
     for member in enum_cls:
         if member.value == value:
@@ -176,7 +159,7 @@ def _match_enum(value: str, enum_cls: Type[E]) -> Optional[E]:
     return None
 
 
-def _match_alias(value: str, aliases: dict[str, str], enum_cls: Type[E]) -> Optional[E]:
+def _match_alias(value: str, aliases: dict[str, str], enum_cls: type[E]) -> E | None:
     """Alias-table lookup, falling back to substring containment."""
     folded = _fold(value)
 
@@ -214,15 +197,11 @@ def _get_extractor_llm():
     from app.agent.llm import get_llm
 
     settings = get_settings()
-    model = (
-        settings.extractor_model_name
-        or settings.rag_gate_model_name
-        or settings.llm_model
-    )
+    model = settings.extractor_model_name or settings.rag_gate_model_name or settings.llm_model
     return get_llm(model)
 
 
-def _llm_select(value: str, enum_cls: Type[E]) -> Optional[E]:
+def _llm_select(value: str, enum_cls: type[E]) -> E | None:
     """Ask the small model to pick a member. Never returns a non-member."""
     options = "\n".join(f"- {m.value}" for m in enum_cls)
     prompt = _SELECT_PROMPT.format(options=options, value=value)
@@ -233,7 +212,7 @@ def _llm_select(value: str, enum_cls: Type[E]) -> Optional[E]:
         logger.exception("Extractor LLM call failed for value %r", value)
         return None
 
-    answer = (response.content or "").strip().strip('"\'').rstrip(".")
+    answer = (response.content or "").strip().strip("\"'").rstrip(".")
     if not answer or answer.upper() == "NONE":
         return None
 
@@ -245,12 +224,13 @@ def _llm_select(value: str, enum_cls: Type[E]) -> Optional[E]:
 # Public API
 # ----------------------------------------------------------------------
 
+
 def normalize_enum(
     value: str,
-    enum_cls: Type[E],
-    aliases: Optional[dict[str, str]] = None,
+    enum_cls: type[E],
+    aliases: dict[str, str] | None = None,
     use_llm: bool = True,
-) -> Optional[E]:
+) -> E | None:
     """
     Resolves free text to an enum member, or None if nothing fits.
 
@@ -281,11 +261,11 @@ def normalize_enum(
     return None
 
 
-def normalize_program_name(value: str, enum_cls: Type[E], use_llm: bool = True) -> Optional[E]:
+def normalize_program_name(value: str, enum_cls: type[E], use_llm: bool = True) -> E | None:
     return normalize_enum(value, enum_cls, _PROGRAM_ALIASES, use_llm=use_llm)
 
 
-def normalize_classification(value: str, enum_cls: Type[E], use_llm: bool = True) -> Optional[E]:
+def normalize_classification(value: str, enum_cls: type[E], use_llm: bool = True) -> E | None:
     return normalize_enum(value, enum_cls, _CLASSIFICATION_ALIASES, use_llm=use_llm)
 
 

@@ -12,11 +12,11 @@ from collections import defaultdict, deque
 from app.agent.agent import build_agent
 from app.agent.llm import get_llm
 from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
+from app.agent.query_rewrite import rewrite_query
 from app.core.config import get_settings
 from app.core.container import get_session
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
-from app.agent.query_rewrite import rewrite_query
 
 logger = logging.getLogger(__name__)
 

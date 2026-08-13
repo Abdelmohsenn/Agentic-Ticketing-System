@@ -86,21 +86,12 @@ async def get_user_by_mobile(session: AsyncSession, mobile_no: str) -> UserTable
 
 
 async def user_exists(session: AsyncSession, national_id: str) -> bool:
-    stmt = select(UserTable.user_national_id).where(
-        UserTable.user_national_id == national_id
-    )
+    stmt = select(UserTable.user_national_id).where(UserTable.user_national_id == national_id)
     return (await session.execute(stmt)).scalar_one_or_none() is not None
 
 
-async def list_users(
-    session: AsyncSession, *, limit: int = 50, offset: int = 0
-) -> list[UserTable]:
-    stmt = (
-        select(UserTable)
-        .order_by(UserTable.user_national_id)
-        .limit(limit)
-        .offset(offset)
-    )
+async def list_users(session: AsyncSession, *, limit: int = 50, offset: int = 0) -> list[UserTable]:
+    stmt = select(UserTable).order_by(UserTable.user_national_id).limit(limit).offset(offset)
     return list((await session.execute(stmt)).scalars().all())
 
 
