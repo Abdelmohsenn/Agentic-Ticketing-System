@@ -1,14 +1,12 @@
 import smtplib
 import imaplib
 import email
-import os
 import time
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
 from email.header import decode_header
-from dotenv import load_dotenv
 
-load_dotenv()
+from app.core.config import get_settings
 
 
 class EmailService:
@@ -17,18 +15,22 @@ class EmailService:
     incoming emails (IMAP) on a single Gmail account.
     """
 
-    def __init__(self):
-        self.sender_email = os.getenv("SENDER_EMAIL")
-        self.sender_password = os.getenv("SENDER_PASSWORD")
+    def __init__(self, settings=None):
+        # Read through Settings rather than os.getenv. Every value has a
+        # default there, so a line missing from .env falls back instead of
+        # raising TypeError on int(None) the moment this class is constructed.
+        settings = settings or get_settings()
 
-        self.smtp_server = os.getenv("SMTP_SERVER")
-        self.smtp_port = int(os.getenv("SMTP_PORT"))
+        self.sender_email = settings.sender_email
+        self.sender_password = settings.sender_password
 
-        self.imap_server = os.getenv("IMAP_SERVER")
-        self.imap_port = int(os.getenv("IMAP_PORT"))
-        
+        self.smtp_server = settings.smtp_server
+        self.smtp_port = settings.smtp_port
 
-        self.check_interval_seconds = int(os.getenv("CHECK_INTERVAL_SECONDS"))
+        self.imap_server = settings.imap_server
+        self.imap_port = settings.imap_port
+
+        self.check_interval_seconds = settings.check_interval_seconds
 
         if not self.sender_email or not self.sender_password:
             print("Warning: SENDER_EMAIL or SENDER_PASSWORD missing from environment (.env).")

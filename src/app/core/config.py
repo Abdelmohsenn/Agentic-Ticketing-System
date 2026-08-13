@@ -81,6 +81,14 @@ class Settings(BaseSettings):
     smtp_server: str = Field(default="smtp.gmail.com", alias="SMTP_SERVER")
     smtp_port: int = Field(default=587, alias="SMTP_PORT")
 
+    # --- IMAP (inbox listener) ---
+    # Same Gmail account as the OTP sender. Defaults are Gmail's, so a missing
+    # line in .env falls back instead of crashing the app on import.
+    imap_server: str = Field(default="imap.gmail.com", alias="IMAP_SERVER")
+    imap_port: int = Field(default=993, alias="IMAP_PORT")
+    # Seconds between inbox polls.
+    check_interval_seconds: int = Field(default=15, alias="CHECK_INTERVAL_SECONDS")
+
     # --- OTP rules ---
     # How long a code works before it dies.
     otp_ttl_minutes: int = Field(default=5, alias="OTP_TTL_MINUTES")
