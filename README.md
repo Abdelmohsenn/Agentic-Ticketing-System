@@ -45,9 +45,46 @@ Useful afterwards:
 uv run python scripts/check_db.py  # is the database up, is pgvector enabled?
 docker compose down                # stop the containers
 docker compose down -v             # stop them and delete the data
-cloudflared tunnel --url http://localhost:8000 --logfile /tmp/cloudflared.log & # the command for generating a Cloudflared url
-grep "trycloudflare.com" /tmp/cloudflared.log | tail -3 # the command for retrieving the url
+```
 
+### Running the app
+
+```bash
+uv run main.py                     # interactive chat loop in the terminal
+```
+
+The Messenger webhook server:
+
+```bash
+uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000
+```
+
+### Exposing it publicly (Cloudflare tunnel)
+
+```bash
+cloudflared tunnel --url http://localhost:8000 --logfile /tmp/cloudflared.log &
+grep "trycloudflare.com" /tmp/cloudflared.log | tail -2  # print the generated URL
+```
+
+### Stopping things
+
+```bash
+pgrep -fl uvicorn                  # check what is running before killing it
+pgrep -fl cloudflared
+
+pkill -f uvicorn                   # stop the web server
+pkill -f cloudflared               # stop the tunnel
+
+lsof -ti:8000                      # what is still holding port 8000
+```
+
+### Database access
+
+```bash
+uv run alembic current             # which migration the database is on
+uv run alembic heads               # the newest migration in the repo
+uv run alembic upgrade head        # apply anything missing
+uv run alembic history             # every migration, in order
 ```
 
 ### If something goes wrong (famous problems you might face)
