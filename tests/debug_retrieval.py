@@ -40,7 +40,7 @@ async def show_retrieval(question: str) -> None:
             filters["section"] = section
 
         top_k = 5 if section else 32
-        results = await retriever.search(query_vec, top_k=top_k, filters=filters or None)
+        results = await retriever.search_hybrid(query_vec, question, top_k=top_k, filters=filters or None)
 
     print(f"\nQuestion: {question}")
     print(

@@ -7,8 +7,9 @@ hundredths of each other), but it is plain substring matching, and substring
 matching misfires in ways that are invisible at runtime: a wrong filter returns
 confidently wrong chunks rather than an error.
 
-These tests probe the misfires. Ones that document a defect assert the current
-behaviour so the suite stays green while the problem stays visible.
+One test still documents a live defect (SECTION_KEYWORDS is English-only, so
+section routing is a no-op for Arabic) and asserts the current behaviour so
+the suite stays green while the problem stays visible.
 """
 
 from __future__ import annotations
@@ -89,19 +90,18 @@ def test_arabic_questions_never_match_a_section(question: str) -> None:
     assert detect_section_filter(question) is None
 
 
-def test_the_word_example_is_misread_as_an_exam_question() -> None:
-    """DEFECT: "exam" is matched as a bare substring, so any question
-    containing "example" is routed to Selection Process and retrieval is
-    scoped to interview/admission chunks. The user gets a confident answer
-    from entirely the wrong section."""
-    assert detect_section_filter("Can you give an example?") == "Selection Process"
+def test_the_word_example_does_not_trigger_an_exam_match() -> None:
+    """"exam" is matched on a word boundary, so it must not fire inside
+    "example" — a question that mentions "example" has nothing to do with the
+    Selection Process section."""
+    assert _detect_section_filter("Can you give an example?") is None
 
 
-def test_first_key_in_the_table_wins_when_two_sections_match() -> None:
-    """DEFECT: resolution is dict-insertion order, not specificity. "How long
-    is the interview?" contains both "how long" (Program Details) and
-    "interview" (Selection Process); Selection Process is declared earlier so
-    it wins, though the question is about duration."""
+def test_the_more_specific_phrase_wins_when_two_sections_match() -> None:
+    """"How long is the interview?" contains both "how long" (Program
+    Details) and "interview" (Selection Process). "how long" is the more
+    specific, multi-word signal, so Program Details must win regardless of
+    which section is declared first in the table."""
     question = "How long is the interview?"
 
     assert "how long" in question.lower()
@@ -109,7 +109,7 @@ def test_first_key_in_the_table_wins_when_two_sections_match() -> None:
     assert list(SECTION_KEYWORDS).index("Selection Process") < list(SECTION_KEYWORDS).index(
         "Program Details"
     )
-    assert detect_section_filter(question) == "Selection Process"
+    assert _detect_section_filter(question) == "Program Details"
 
 
 def test_every_section_name_is_reachable() -> None:
@@ -177,18 +177,17 @@ async def test_empty_knowledge_base_selects_no_filter(session: AsyncSession) -> 
     assert await detect_track_filter(retriever, "Backend track") is None
 
 
-async def test_a_short_track_name_matches_inside_unrelated_words(
+async def test_a_short_track_name_does_not_match_inside_unrelated_words(
     session: AsyncSession, document: Document
 ) -> None:
-    """DEFECT: the check is `track.lower() in question.lower()` with no word
-    boundary. A track named "AI" matches "email", "available", "said" — so an
-    unrelated question gets scoped to the AI track and every other track is
-    excluded from retrieval. The shorter the track name, the worse it gets."""
+    """Matching is on a word boundary, so a track named "AI" must not match
+    inside "email" or "available" — an unrelated question must not get scoped
+    to the AI track, excluding every other track from retrieval."""
     await seed_tracks(session, document, ["AI", "Backend"])
     retriever = PgVectorRetriever(session)
 
-    assert await detect_track_filter(retriever, "what is your email?") == {"track": "AI"}
-    assert await detect_track_filter(retriever, "is it available?") == {"track": "AI"}
+    assert await _detect_track_filter(retriever, "what is your email?") is None
+    assert await _detect_track_filter(retriever, "is it available?") is None
 
 
 async def test_chunks_without_a_track_key_are_ignored(

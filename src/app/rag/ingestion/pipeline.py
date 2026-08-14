@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -11,6 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.models import Document, DocumentChunk
+
+logger = logging.getLogger(__name__)
 
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
@@ -40,29 +43,51 @@ def chunk_text(text: str, chunk_size: int = CHUNK_SIZE, overlap: int = CHUNK_OVE
     return chunks
 
 
+def _is_heading(paragraph: Any) -> bool:
+    """True if a paragraph is styled as a Word heading or title.
+
+    Matches on `style_id` first: it is the built-in, language-independent
+    identifier ("Heading1", "Title", ...) that Word assigns regardless of the
+    document's display locale. `style.name` is only a fallback for styles
+    that don't carry a recognisable id (e.g. custom templates), since it can
+    be localised and silently fail to match on non-English installations.
+    """
+    style = paragraph.style
+    style_id = getattr(style, "style_id", None) or ""
+    if style_id.startswith("Heading") or style_id == "Title":
+        return True
+    name = style.name or ""
+    return name.startswith("Heading") or name == "Title"
+
+
 def extract_docx_sections(path: Path) -> list[tuple[str | None, str]]:
     """Group a docx's paragraphs by Word heading style: (heading, body) pairs.
 
     Body text preceding the first heading is kept as a section with heading=None.
+    A heading is always emitted as its own section, even with no body text
+    following it (e.g. consecutive nested headings, or a table-of-contents
+    style document) — an empty body string, not a dropped heading.
     """
     docx = DocxDocument(str(path))
     sections: list[tuple[str | None, str]] = []
     heading: str | None = None
     body: list[str] = []
+    in_heading_section = False
 
     for p in docx.paragraphs:
         text = p.text.strip()
         if not text:
             continue
-        if p.style.name.startswith("Heading"):
-            if body:
+        if _is_heading(p):
+            if in_heading_section or body:
                 sections.append((heading, "\n".join(body)))
-                body = []
             heading = text
+            body = []
+            in_heading_section = True
         else:
             body.append(text)
 
-    if body:
+    if body or in_heading_section:
         sections.append((heading, "\n".join(body)))
 
     return sections
@@ -80,7 +105,10 @@ def chunk_docx_by_header(path: Path) -> list[ChunkPair] | None:
 
     chunks: list[ChunkPair] = []
     for heading, body in sections:
-        text = f"{heading}\n{body}" if heading else body
+        if heading and body:
+            text = f"{heading}\n{body}"
+        else:
+            text = heading or body
         # A section can still run long (everything up to the next heading);
         # split it further rather than embedding an oversized chunk.
         pieces = chunk_text(text) if len(text) > CHUNK_SIZE else [text]
@@ -90,21 +118,44 @@ def chunk_docx_by_header(path: Path) -> list[ChunkPair] | None:
 
 
 def _format_value(value: Any) -> str:
-    """Render a JSON scalar/list/dict as readable text for embedding."""
+    """Render a JSON scalar/list/dict as readable text for embedding.
+
+    A null carries no information for the model and would otherwise show up
+    as the literal text "None" inside an embedded chunk, so it renders as
+    nothing — dropped from lists and dicts entirely rather than kept as an
+    empty placeholder entry.
+    """
+    if value is None:
+        return ""
     if isinstance(value, str):
         return value
     if isinstance(value, list):
-        return "; ".join(_format_value(item) for item in value)
+        return "; ".join(_format_value(item) for item in value if item is not None)
     if isinstance(value, dict):
-        return "; ".join(f"{k}: {_format_value(v)}" for k, v in value.items())
+        return "; ".join(
+            f"{k}: {_format_value(v)}" for k, v in value.items() if v is not None
+        )
     return str(value)
 
 
 def extract_qa_chunks(data: list[dict[str, Any]]) -> list[ChunkPair]:
-    """kb_9month.json shape: a flat list of Q&A records."""
+    """kb_9month.json shape: a flat list of Q&A records.
+
+    A record missing `question` or `answer` is skipped with a warning rather
+    than raised: this file is maintained by non-engineers, and one bad record
+    should not cost every valid record around it its place in the index.
+    """
     chunks: list[ChunkPair] = []
     for item in data:
-        content = f"Q: {item['question']}\nA: {item['answer']}"
+        question = item.get("question")
+        answer = item.get("answer")
+        if not question or not answer:
+            logger.warning(
+                "Skipping malformed QA record (id=%s): missing question or answer",
+                item.get("id"),
+            )
+            continue
+        content = f"Q: {question}\nA: {answer}"
         metadata = {
             "source_type": "qa",
             "qa_id": item.get("id"),
@@ -119,7 +170,13 @@ def extract_qa_chunks(data: list[dict[str, Any]]) -> list[ChunkPair]:
 
 
 def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
-    """Tracks_Merged-V2.json shape: Program + Scope[category][track][section]."""
+    """Tracks_Merged-V2.json shape: Program + Scope[category][track][section].
+
+    The nesting depth is not guaranteed by anything upstream — a hand-edited
+    file can flatten a level. A track whose value isn't the expected section
+    mapping is skipped with a warning naming it, rather than raising deep in
+    the loop and losing every other track in the file.
+    """
     program = data.get("Program", "")
     scope = data.get("Scope", {})
     total_tracks = sum(len(tracks) for tracks in scope.values())
@@ -127,6 +184,14 @@ def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
     chunks: list[ChunkPair] = []
     for category, tracks in scope.items():
         for track_name, sections in tracks.items():
+            if not isinstance(sections, dict):
+                logger.warning(
+                    "Skipping track %r in category %r: expected a section mapping, got %s",
+                    track_name,
+                    category,
+                    type(sections).__name__,
+                )
+                continue
             for section_name, value in sections.items():
                 content = (
                     f"Program: {program}\n"
@@ -167,12 +232,28 @@ async def _persist_document(
     content_hash: str,
     chunk_pairs: list[ChunkPair],
 ) -> str:
-    """Shared tail of every ingest path. Returns "ingested" or "unchanged".
+    """Shared tail of every ingest path. Returns "ingested", "unchanged", or
+    "skipped" for a source with no chunks to embed.
 
-    Idempotent on content: a source whose hash is already stored is skipped, so
-    re-running over the same folder costs nothing.
+    Idempotent on (content, path): re-running the same file at the same path
+    is skipped, so re-running over the same folder costs nothing. Identity is
+    not the content hash alone — two different paths with identical bytes
+    (a copy or a rename) are distinct sources and both get ingested, rather
+    than the second one being silently reported "unchanged" and vanishing
+    from the index.
+
+    A source with no chunks (e.g. an empty file) is reported "skipped" and
+    creates no Document row: an "ingested" document with zero chunks would
+    occupy its content hash while contributing nothing to retrieval.
     """
-    existing = await session.scalar(select(Document).where(Document.content_hash == content_hash))
+    if not chunk_pairs:
+        return "skipped"
+
+    existing = await session.scalar(
+        select(Document).where(
+            Document.content_hash == content_hash, Document.source_path == str(path)
+        )
+    )
     if existing is not None:
         return "unchanged"
 
@@ -234,7 +315,7 @@ async def ingest_json_file(session: AsyncSession, path: Path) -> str:
 async def ingest_directory(directory: Path) -> dict[str, int]:
     """Ingest every .docx and .json in `directory`, one transaction per file so
     a bad source cannot roll back the ones already processed."""
-    summary = {"ingested": 0, "unchanged": 0}
+    summary = {"ingested": 0, "unchanged": 0, "skipped": 0}
     container = get_container()
 
     for path in sorted(directory.glob("*.docx")):
