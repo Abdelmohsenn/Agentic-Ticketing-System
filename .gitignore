@@ -63,5 +63,6 @@ migrations/CLAUDE.md
 src/app/rag/CLAUDE.md
 src/app/repositories/CLAUDE.md
 .claude/
+.claudeignore
 
 .streamlit

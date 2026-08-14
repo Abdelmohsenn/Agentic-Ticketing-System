@@ -53,9 +53,20 @@ dev = [
     "streamlit>=1.40,<2",
 ]
 
+# Only scripts/evaluate_rag.py. Install with: uv sync --group eval
+eval = [
+    "ragas>=0.3,<0.4",
+    "langchain-huggingface>=0.2",
+    "pandas>=2.2,<3",
+    # ragas 0.3.9 imports langchain_community.chat_models.vertexai at module
+    # load time; that submodule was removed in langchain-community 0.4, so
+    # pin below it until ragas fixes the import.
+    "langchain-community<0.4",
+]
+
+# Coverage:
 #     uv run pytest --cov                     percentage per file
 #     uv run pytest --cov --cov-report=html   then open htmlcov/index.html
-#
 
 [tool.coverage.run]
 source = ["src/app"]

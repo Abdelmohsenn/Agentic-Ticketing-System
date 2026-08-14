@@ -10,11 +10,11 @@ instead of quietly running on a number nobody chose. A hidden default is a
 value you cannot find when it turns out to be wrong.
 
 OPTIONAL is everything that sits inside a commented-out block in `.env`: the
-three LLM providers you are not using, Zoho, Messenger, the mail credentials.
-Requiring a Groq key from someone running OpenRouter would be nonsense, so
-these tolerate absence. None of them fails silently — whatever needs one checks
-it and says so (`get_llm` raises on a blank key for the selected provider, the
-mailer raises MailNotConfiguredError, and so on).
+three LLM providers you are not using, Zoho, Messenger, the mail credentials,
+the ragas eval. Requiring a Groq key from someone running OpenRouter would be
+nonsense, so these tolerate absence. None of them fails silently - whatever
+needs one checks it and says so (`get_llm` raises on a blank key for the
+selected provider, the mailer raises MailNotConfiguredError, and so on).
 
     cp .env.example .env
 """
@@ -116,6 +116,15 @@ class Settings(BaseSettings):
     fb_page_access_token: str | None = None
     fb_verify_token: str | None = None
     fb_app_secret: str | None = None
+
+    # Ragas evaluation, used by scripts/evaluate_rag.py and nothing else. The
+    # judge model is kept apart from llm_provider so a score always comes from
+    # the same model, whatever the app is pointed at. Ollama Cloud is hosted
+    # Ollama: same client, base url https://ollama.com, bearer token.
+    # build_judge_llm() names whichever of the three is missing.
+    ragas_llm_model: str | None = None
+    ollama_cloud_base_url: str | None = None
+    ollama_cloud_api_key: str | None = None
 
 
 def _describe(error: ValidationError) -> str:
