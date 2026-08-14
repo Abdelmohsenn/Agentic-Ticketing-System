@@ -63,12 +63,8 @@ class TicketTable(Base):
     status: Mapped[str] = mapped_column(String(20))
     source: Mapped[str] = mapped_column(String(50))
     program_name: Mapped[str | None] = mapped_column(String(100), default=None)
-    opened_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
-    updated_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
+    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     user: Mapped["UserTable"] = relationship(back_populates="tickets")
 
@@ -81,9 +77,7 @@ class ChatTable(Base):
         ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
     )
     source: Mapped[str] = mapped_column(String(50))
-    started_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     user: Mapped["UserTable"] = relationship(back_populates="chats")
     messages: Mapped[list["MessageTable"]] = relationship(
@@ -100,9 +94,7 @@ class MessageTable(Base):
     )
     type: Mapped[str] = mapped_column(String(20))
     content: Mapped[str] = mapped_column(Text())
-    sent_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
 
     chat: Mapped["ChatTable"] = relationship(back_populates="messages")
 
@@ -124,9 +116,7 @@ class OtpCodeTable(Base):
 
     __tablename__ = "otp_codes"
     # Every lookup is "newest code for this user", so index the pair.
-    __table_args__ = (
-        Index("ix_otp_codes_user_created", "user_national_id", "created_at"),
-    )
+    __table_args__ = (Index("ix_otp_codes_user_created", "user_national_id", "created_at"),)
 
     otp_id: Mapped[int] = mapped_column(primary_key=True)
     user_national_id: Mapped[str] = mapped_column(
@@ -142,18 +132,14 @@ class OtpCodeTable(Base):
     # The address it actually went to, for audit.
     sent_to: Mapped[str] = mapped_column(String(255))
 
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     # Wrong guesses so far. Caps brute force.
     attempts: Mapped[int] = mapped_column(default=0, server_default="0")
 
     # Set once the code is used or cancelled. NULL means still live.
-    consumed_at: Mapped[datetime | None] = mapped_column(
-        DateTime(timezone=True), default=None
-    )
+    consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
     user: Mapped["UserTable"] = relationship(back_populates="otp_codes")
 
@@ -168,9 +154,7 @@ class OtpVerificationTable(Base):
     __tablename__ = "otp_verifications"
     # One row per chat per user, so verifying again updates instead of piling up.
     __table_args__ = (
-        UniqueConstraint(
-            "thread_id", "user_national_id", name="uq_otp_verifications_thread_user"
-        ),
+        UniqueConstraint("thread_id", "user_national_id", name="uq_otp_verifications_thread_user"),
     )
 
     verification_id: Mapped[int] = mapped_column(primary_key=True)

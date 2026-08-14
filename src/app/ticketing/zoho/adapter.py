@@ -25,15 +25,16 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 import httpx
 
 from app.core.config import get_settings
-from app.schemas import Ticket
 from app.models import TicketTable
 from app.repositories import tickets as ticket_repo
-from .auth import ZohoAuthManager, ZohoAuthError, get_zoho_auth
+from app.schemas import Ticket
+
+from .auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +78,7 @@ class TicketRequest:
     - personal_id: National ID (14 digits)
     - channel: Source of ticket (web, whatsapp, messenger, email)
     """
+
     contact_name: str
     email: str
     phone: str
@@ -121,11 +123,7 @@ class ZohoDeskAdapter:
         return headers
 
     async def _request(
-        self,
-        method: str,
-        url: str,
-        client: httpx.AsyncClient,
-        **kwargs
+        self, method: str, url: str, client: httpx.AsyncClient, **kwargs
     ) -> httpx.Response:
         """
         Centralized request wrapper for every Zoho Desk API call. Handles:
@@ -150,9 +148,7 @@ class ZohoDeskAdapter:
                 response = await client.request(method, url, headers=headers, **kwargs)
             except httpx.RequestError as e:
                 last_error = e
-                logger.warning(
-                    "Zoho request failed (attempt %d/%d): %s", attempt, MAX_ATTEMPTS, e
-                )
+                logger.warning("Zoho request failed (attempt %d/%d): %s", attempt, MAX_ATTEMPTS, e)
                 if attempt < MAX_ATTEMPTS:
                     await asyncio.sleep(BASE_BACKOFF_SECONDS * (2 ** (attempt - 1)))
                     continue
@@ -177,10 +173,17 @@ class ZohoDeskAdapter:
                 )
                 if attempt < MAX_ATTEMPTS:
                     retry_after = response.headers.get("Retry-After")
-                    wait = float(retry_after) if retry_after else BASE_BACKOFF_SECONDS * (2 ** (attempt - 1))
+                    wait = (
+                        float(retry_after)
+                        if retry_after
+                        else BASE_BACKOFF_SECONDS * (2 ** (attempt - 1))
+                    )
                     logger.warning(
                         "Zoho returned %d (attempt %d/%d), retrying in %.1fs",
-                        response.status_code, attempt, MAX_ATTEMPTS, wait,
+                        response.status_code,
+                        attempt,
+                        MAX_ATTEMPTS,
+                        wait,
                     )
                     await asyncio.sleep(wait)
                     continue
@@ -318,7 +321,7 @@ class ZohoDeskAdapter:
             zoho_data = response.json()
 
         # Mirror the ticket locally so `get_tickets_from_db` has history to read.
-  
+
         if session is not None:
             try:
                 await self._save_ticket_to_db(zoho_data, ticket, session)
@@ -405,7 +408,7 @@ class ZohoDeskAdapter:
         Maps Zoho response fields to our database schema using the existing
         ticket repository.
         """
-        now = datetime.now(timezone.utc)
+        now = datetime.now(UTC)
 
         # tickets.user_national_id is a foreign key into users, so an applicant
         # filing their first ticket has nothing to point at. They have already

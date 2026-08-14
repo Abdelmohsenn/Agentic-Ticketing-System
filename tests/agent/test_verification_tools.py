@@ -99,9 +99,7 @@ async def test_tickets_are_refused_without_verification(
 ):
     """Knowing the national id must not be enough. This is the hole the whole
     feature exists to close."""
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
     # Nothing about the real ticket may leak, not even its existence.
@@ -114,9 +112,7 @@ async def test_tickets_are_returned_once_verified(
 ):
     await _verify(session, user, outbox)
 
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert not out.startswith("REFUSED")
     assert ticket.ticket_id in out
@@ -177,9 +173,7 @@ async def test_the_gate_closes_again_when_verification_expires(
     grant.verified_until = utc_now() - timedelta(minutes=1)
     await session.flush()
 
-    out = await definitions._get_tickets_from_db_impl(
-        user.user_national_id, config=cfg(THREAD)
-    )
+    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
 
@@ -188,12 +182,14 @@ async def test_the_legacy_handler_also_refuses(
     session, user: UserTable, ticket, patched_tools, otp_settings
 ):
     """execute_tool_call is a second way into the same function. It must not be
-    a way around the gate."""
-    result = await definitions.handle_get_tickets_from_db(
-        {"national_id": user.user_national_id}
-    )
+    a way around the gate.
 
-    assert result["message"].startswith("REFUSED")
+    The handler raises rather than returning a refusal string: a Python caller
+    that ignores a return value would carry on regardless, where an exception
+    stops it.
+    """
+    with pytest.raises(definitions.ToolExecutionError, match="REFUSED"):
+        await definitions.handle_get_tickets_from_db({"national_id": user.user_national_id})
 
 
 # ---------------------------------------------------------------------------
@@ -255,9 +251,8 @@ async def test_the_national_id_is_required_for_a_ticket():
 async def test_the_legacy_create_handler_also_refuses(
     session, user: UserTable, patched_tools, otp_settings
 ):
-    result = await definitions.handle_create_ticket(_ticket_args(user.user_national_id))
-
-    assert result["message"].startswith("REFUSED")
+    with pytest.raises(definitions.ToolExecutionError, match="REFUSED"):
+        await definitions.handle_create_ticket(_ticket_args(user.user_national_id))
 
 
 async def test_a_verified_chat_can_open_a_ticket(
@@ -423,9 +418,7 @@ async def test_a_wrong_code_does_not_verify(
 ):
     await verification._request_otp_impl(user.user_national_id)
 
-    await verification._verify_otp_impl(
-        user.user_national_id, "000000", config=cfg(THREAD)
-    )
+    await verification._verify_otp_impl(user.user_national_id, "000000", config=cfg(THREAD))
 
     assert not await otp_service.is_verified(
         session, thread_id=THREAD, national_id=user.user_national_id

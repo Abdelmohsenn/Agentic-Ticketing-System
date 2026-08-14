@@ -23,9 +23,9 @@ _SRC = Path(__file__).resolve().parents[1] / "src"
 if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
-from app.auth.otp_service import generate_code  # noqa: E402
-from app.core.config import get_settings  # noqa: E402
-from app.mail.otp import MailNotConfiguredError, send_otp_email  # noqa: E402
+from app.auth.otp_service import generate_code
+from app.core.config import get_settings
+from app.mail.otp import MailNotConfiguredError, send_otp_email
 
 RECEIVER = os.getenv("OTP_TEST_RECEIVER", "mohamedibrahiim14@gmail.com")
 

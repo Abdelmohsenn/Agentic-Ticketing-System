@@ -25,11 +25,7 @@ def _get_rewrite_llm():
     from app.agent.llm import get_llm
 
     settings = get_settings()
-    model = (
-        settings.query_rewrite_model_name
-        or settings.rag_gate_model_name
-        or settings.llm_model
-    )
+    model = settings.query_rewrite_model_name or settings.rag_gate_model_name or settings.llm_model
     return get_llm(model)
 
 

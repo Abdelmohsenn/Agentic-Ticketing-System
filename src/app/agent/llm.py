@@ -5,10 +5,11 @@ configuration never fails for a subsystem you are not using — the database
 tests run with no LLM configured at all.
 """
 
-from app.core.config import get_settings
-from langchain_openai import ChatOpenAI
-from langchain_ollama import ChatOllama
 from langchain_groq import ChatGroq
+from langchain_ollama import ChatOllama
+from langchain_openai import ChatOpenAI
+
+from app.core.config import get_settings
 
 
 def get_llm(model_name: str | None = None):
@@ -39,6 +40,16 @@ def get_llm(model_name: str | None = None):
             model=model_name,
             temperature=settings.llm_temperature,
             api_key=settings.groq_api_key,
+        )
+
+    if settings.llm_provider == "openrouter":
+        if not settings.openrouter_api_key:
+            raise ValueError("OPENROUTER_API_KEY is required when LLM_PROVIDER=openrouter")
+        return ChatOpenAI(
+            model=model_name,
+            temperature=settings.llm_temperature,
+            api_key=settings.openrouter_api_key,
+            base_url=settings.openrouter_base_url,
         )
 
     raise ValueError(f"Unsupported provider: {settings.llm_provider}")

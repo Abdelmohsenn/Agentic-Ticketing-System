@@ -202,10 +202,24 @@ def build_judge_llm() -> LangchainLLMWrapper:
     running the model locally.
     """
     settings = get_settings()
-    if not settings.ollama_cloud_api_key:
-        raise RuntimeError(
-            "OLLAMA_CLOUD_API_KEY is not set. Create a key at "
-            "https://ollama.com/settings/keys and set it in .env."
+
+    # These three carry no default in config.py, so .env is the only place they
+    # can come from. Only this script reads them, which is why the app does not
+    # demand them at startup and the check lives here instead.
+    missing = [
+        name
+        for name, value in (
+            ("RAGAS_LLM_MODEL", settings.ragas_llm_model),
+            ("OLLAMA_CLOUD_BASE_URL", settings.ollama_cloud_base_url),
+            ("OLLAMA_CLOUD_API_KEY", settings.ollama_cloud_api_key),
+        )
+        if not value
+    ]
+    if missing:
+        raise SystemExit(
+            "Uncomment the ragas block in .env and fill in: "
+            + ", ".join(missing)
+            + "\nGet an API key at https://ollama.com/settings/keys."
         )
 
     chat = ChatOllama(
@@ -245,11 +259,15 @@ def run_score(output: Path) -> None:
     dataset = Dataset.from_list(rows)
 
     settings = get_settings()
+    # Built first so a missing RAGAS_ / OLLAMA_CLOUD_ value stops the run here,
+    # rather than after a line claiming it is scoring with a judge of None.
+    judge = build_judge_llm()
+
     print(f"Scoring {len(rows)} answered question(s) with ragas (judge: {settings.ragas_llm_model} via Ollama Cloud)...")
     result = evaluate(
         dataset=dataset,
         metrics=[faithfulness, answer_relevancy, context_precision, context_recall],
-        llm=build_judge_llm(),
+        llm=judge,
         embeddings=build_judge_embeddings(),
         run_config=JUDGE_RUN_CONFIG,
     )

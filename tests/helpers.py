@@ -6,7 +6,7 @@ importing conftest twice under two different module names.
 
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import UTC, date, datetime, timedelta
 
 from app.core.config import get_settings
 from app.models import OtpCodeTable, UserTable
@@ -47,7 +47,7 @@ def make_user(
 def utc_now() -> datetime:
     """Timezone-aware now. The timestamp columns are DateTime(timezone=True),
     and asyncpg rejects a naive datetime on those."""
-    return datetime.now(timezone.utc)
+    return datetime.now(UTC)
 
 
 def make_otp_code(

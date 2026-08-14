@@ -9,7 +9,9 @@ import hashlib
 import hmac
 
 
-def is_valid_signature(payload: bytes, signature_header: str | None, app_secret: str | None) -> bool:
+def is_valid_signature(
+    payload: bytes, signature_header: str | None, app_secret: str | None
+) -> bool:
     if not app_secret:
         # No app secret configured: skip verification (dev-only fallback).
         return True
