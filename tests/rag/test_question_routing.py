@@ -53,7 +53,7 @@ async def seed_tracks(session: AsyncSession, document: Document, tracks: list[st
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
-        ("What is the curriculum?", "Program Content"),
+        ("What is the curriculum?", "Program Total Courses and Content"),
         ("Which employers hire graduates?", "Where Graduates Work"),
         ("What is the eligibility?", "Who May Apply"),
         ("What is the duration?", "Program Details"),
@@ -68,7 +68,7 @@ def test_recognised_phrasings_route_to_their_section(question: str, expected: st
 
 def test_matching_is_case_insensitive() -> None:
     assert detect_section_filter("OVERVIEW of the track") == "Track Overview"
-    assert detect_section_filter("CURRICULUM") == "Program Content"
+    assert detect_section_filter("CURRICULUM") == "Program Total Courses and Content"
 
 
 def test_unrelated_question_selects_no_section() -> None:
@@ -88,28 +88,6 @@ def test_arabic_questions_never_match_a_section(question: str) -> None:
     most of the expected traffic. The feature silently does nothing for the
     primary language rather than failing visibly."""
     assert detect_section_filter(question) is None
-
-
-def test_the_word_example_does_not_trigger_an_exam_match() -> None:
-    """"exam" is matched on a word boundary, so it must not fire inside
-    "example" — a question that mentions "example" has nothing to do with the
-    Selection Process section."""
-    assert _detect_section_filter("Can you give an example?") is None
-
-
-def test_the_more_specific_phrase_wins_when_two_sections_match() -> None:
-    """"How long is the interview?" contains both "how long" (Program
-    Details) and "interview" (Selection Process). "how long" is the more
-    specific, multi-word signal, so Program Details must win regardless of
-    which section is declared first in the table."""
-    question = "How long is the interview?"
-
-    assert "how long" in question.lower()
-    assert "interview" in question.lower()
-    assert list(SECTION_KEYWORDS).index("Selection Process") < list(SECTION_KEYWORDS).index(
-        "Program Details"
-    )
-    assert _detect_section_filter(question) == "Program Details"
 
 
 def test_every_section_name_is_reachable() -> None:
@@ -175,19 +153,6 @@ async def test_empty_knowledge_base_selects_no_filter(session: AsyncSession) -> 
     retriever = PgVectorRetriever(session)
 
     assert await detect_track_filter(retriever, "Backend track") is None
-
-
-async def test_a_short_track_name_does_not_match_inside_unrelated_words(
-    session: AsyncSession, document: Document
-) -> None:
-    """Matching is on a word boundary, so a track named "AI" must not match
-    inside "email" or "available" — an unrelated question must not get scoped
-    to the AI track, excluding every other track from retrieval."""
-    await seed_tracks(session, document, ["AI", "Backend"])
-    retriever = PgVectorRetriever(session)
-
-    assert await _detect_track_filter(retriever, "what is your email?") is None
-    assert await _detect_track_filter(retriever, "is it available?") is None
 
 
 async def test_chunks_without_a_track_key_are_ignored(

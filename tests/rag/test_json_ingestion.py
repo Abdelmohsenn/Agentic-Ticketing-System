@@ -371,19 +371,41 @@ async def test_reformatting_a_file_forces_a_full_re_ingest(
     assert await _count(session, Document) == 2
 
 
-async def test_two_paths_with_identical_bytes_are_both_ingested(
+async def test_identical_bytes_at_a_new_path_move_the_existing_document(
     session: AsyncSession, tmp_path: Path, fake_embedder: FakeEmbedder
 ) -> None:
-    """Identity is (content hash, source path), not the hash alone, so a file
-    copied or renamed under a new path is ingested under its own path rather
-    than being silently reported "unchanged" and dropped from the index."""
-    await pipeline.ingest_json_file(session, write_json(tmp_path / "original.json", QA_PAYLOAD))
+    """documents.content_hash is UNIQUE, so two rows can never hold the same
+    bytes — a renamed or copied file has to reuse the existing row rather than
+    insert beside it. The row follows the new path instead of the ingest
+    failing on the constraint."""
+    original = write_json(tmp_path / "original.json", QA_PAYLOAD)
+    await pipeline.ingest_json_file(session, original)
 
     copy = write_json(tmp_path / "renamed.json", QA_PAYLOAD)
-    assert await pipeline.ingest_json_file(session, copy) == "ingested"
+    assert await pipeline.ingest_json_file(session, copy) == "unchanged"
 
+    assert await _count(session, Document) == 1
     paths = {doc.source_path for doc in (await session.execute(select(Document))).scalars().all()}
-    assert paths == {str(tmp_path / "original.json"), str(copy)}
+    assert paths == {str(copy.resolve())}
+
+
+async def test_editing_a_file_replaces_its_chunks_rather_than_duplicating(
+    session: AsyncSession, tmp_path: Path, fake_embedder: FakeEmbedder
+) -> None:
+    """Re-ingesting an edited file must leave one generation of chunks behind.
+    Keying identity on the hash as well as the path made an edit match nothing,
+    so a second document was inserted for the same file and every search
+    returned each result twice."""
+    path = write_json(tmp_path / "kb.json", QA_PAYLOAD)
+    assert await pipeline.ingest_json_file(session, path) == "ingested"
+    first_count = await _count(session, DocumentChunk)
+
+    edited = [*QA_PAYLOAD, {"id": "q99", "question": "New question?", "answer": "New answer."}]
+    write_json(path, edited)
+    assert await pipeline.ingest_json_file(session, path) == "ingested"
+
+    assert await _count(session, Document) == 1
+    assert await _count(session, DocumentChunk) == first_count + 1
 
 
 async def test_empty_json_file_is_skipped_not_ingested(
