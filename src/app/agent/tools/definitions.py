@@ -429,16 +429,23 @@ async def _get_ticket_from_zoho_impl(ticket_id: str) -> str:
         status = result.get("status")
         desc = result.get("description") or result.get("content")
         created = result.get("createdTime") or result.get("opened_at")
+        resolution = result.get("resolution")
 
-        return (
-            f"Ticket found:\n"
-            f"  ID: {tid}\n"
-            f"  Number: {ticket_number}\n"
-            f"  Subject: {subject}\n"
-            f"  Status: {status}\n"
-            f"  Description: {desc}\n"
-            f"  Created: {created}"
-        )
+        lines = [
+            "Ticket found:",
+            f"  ID: {tid}",
+            f"  Number: {ticket_number}",
+            f"  Subject: {subject}",
+            f"  Status: {status}",
+            f"  Description: {desc}",
+            f"  Created: {created}",
+        ]
+        if resolution:
+            lines.append(f"  Resolution: {resolution}")
+        else:
+            lines.append("  Resolution: No resolution yet.")
+
+        return "\n".join(lines)
 
     except ZohoAdapterError as e:
         logger.error("Ticket retrieval failed for %s: %s", ticket_id, e)
@@ -656,6 +663,7 @@ async def handle_get_ticket_from_zoho(arguments: dict, session=None, config=None
         "subject": data.get("subject"),
         "status": data.get("status"),
         "created_at": data.get("createdTime"),
+        "resolution": data.get("resolution"),
     }
 
 
