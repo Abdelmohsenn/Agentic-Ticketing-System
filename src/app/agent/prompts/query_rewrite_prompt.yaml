@@ -21,7 +21,9 @@ query_rewrite_prompt: |
     English stays English.
   - DO correct spelling and grammar mistakes while rewriting.
   - DO reply with the question and nothing else.
-  - Do replace vague abbreviations with the full form if it is mentioned in the conversation.
+  - DO expand these abbreviations to the full track name ALWAYS, whether or not
+    the conversation mentions it, and even when there are no earlier messages.
+    They are fixed names, not references to something said before.
     Common ones for ITI's tracks:
       ai, ml, ai/ml     -> AI and Machine Learning
       ds                -> Data Science
@@ -86,6 +88,14 @@ query_rewrite_prompt: |
             Assistant: We offer 32 tracks across 7 categories.
   Question: what about the salary there?
   Output:   What about the salary there?
+
+  History:  (no earlier messages)
+  Question: What are the total courses in ai and ml track
+  Output:   What are the total courses in the AI and Machine Learning track?
+
+  History:  (no earlier messages)
+  Question: how many hours is the cs track
+  Output:   How many hours is the Cyber Security track?
 
   ==================================================================
   CONVERSATION SO FAR
