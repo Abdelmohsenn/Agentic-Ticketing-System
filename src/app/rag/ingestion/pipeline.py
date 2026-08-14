@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from docx import Document as DocxDocument
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.container import get_container
@@ -193,12 +193,11 @@ def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
                 )
                 continue
             for section_name, value in sections.items():
-                content = (
+                header = (
                     f"Program: {program}\n"
                     f"Category: {category}\n"
                     f"Track: {track_name}\n"
                     f"Section: {section_name}\n"
-                    f"{_format_value(value)}"
                 )
                 metadata = {
                     "source_type": "track",
@@ -208,7 +207,60 @@ def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
                     "section": section_name,
                     "total_tracks": total_tracks,
                 }
-                chunks.append((content, metadata))
+
+                course_blocks = _course_category_blocks(value)
+                if course_blocks:
+                    chunks.extend(
+                        _chunk_course_categories(header, metadata, course_blocks)
+                    )
+                    continue
+
+                chunks.append((f"{header}{_format_value(value)}", metadata))
+    return chunks
+
+
+def _course_category_blocks(value: Any) -> list[dict[str, Any]] | None:
+    """Recognise the course-listing shape: a list of per-category course blocks.
+
+    Matched structurally rather than by section name, so renaming the section
+    in the source file does not silently turn the split back off.
+    """
+    if not isinstance(value, list) or not value:
+        return None
+    if not all(isinstance(item, dict) for item in value):
+        return None
+    if not all("Category" in item and "Key Courses" in item for item in value):
+        return None
+    return value
+
+
+def _chunk_course_categories(
+    header: str, metadata: dict[str, Any], blocks: list[dict[str, Any]]
+) -> list[ChunkPair]:
+    """One chunk per course category instead of one for the whole curriculum.
+    """
+    chunks: list[ChunkPair] = []
+
+    for block in blocks:
+        name = str(block.get("Category") or "Courses").strip()
+        courses = [c for c in (block.get("Key Courses") or []) if c]
+
+        details = [f"{k}: {_format_value(v)}" for k, v in block.items() if k not in ("Category", "Key Courses") and v]
+
+        lines = [f"{header}Course category: {name}"]
+        if details:
+            lines.append("; ".join(details))
+        lines.append(f"Number of courses in {name}: {len(courses)}")
+        if courses:
+            lines.append(f"Courses: {'; '.join(str(c) for c in courses)}")
+
+        chunks.append(
+            (
+                "\n".join(lines),
+                {**metadata, "course_category": name, "course_count": len(courses)},
+            )
+        )
+
     return chunks
 
 
@@ -235,34 +287,44 @@ async def _persist_document(
     """Shared tail of every ingest path. Returns "ingested", "unchanged", or
     "skipped" for a source with no chunks to embed.
 
-    Idempotent on (content, path): re-running the same file at the same path
-    is skipped, so re-running over the same folder costs nothing. Identity is
-    not the content hash alone — two different paths with identical bytes
-    (a copy or a rename) are distinct sources and both get ingested, rather
-    than the second one being silently reported "unchanged" and vanishing
-    from the index.
 
     A source with no chunks (e.g. an empty file) is reported "skipped" and
     creates no Document row: an "ingested" document with zero chunks would
-    occupy its content hash while contributing nothing to retrieval.
+    occupy its path while contributing nothing to retrieval.
     """
     if not chunk_pairs:
         return "skipped"
 
-    existing = await session.scalar(
-        select(Document).where(
-            Document.content_hash == content_hash, Document.source_path == str(path)
+    source_path = str(path.resolve())
+    existing = await session.scalar(select(Document).where(Document.source_path == source_path))
+
+    if existing is None:
+        existing = await session.scalar(
+            select(Document).where(Document.content_hash == content_hash)
         )
-    )
+        if existing is not None:
+            existing.source_path = source_path
+
     if existing is not None:
-        return "unchanged"
+        if existing.content_hash == content_hash and existing.source_path == source_path:
+            return "unchanged"
+
+        # The file changed. Drop the old chunks before writing the new ones,
+        # or the stale generation stays behind and is retrieved alongside.
+        await session.execute(
+            delete(DocumentChunk).where(DocumentChunk.document_id == existing.id)
+        )
+        existing.content_hash = content_hash
+        existing.title = path.stem
+        document = existing
+        await session.flush()
+    else:
+        document = Document(source_path=source_path, title=path.stem, content_hash=content_hash)
+        session.add(document)
+        await session.flush()
 
     texts = [content for content, _ in chunk_pairs]
     embeddings = await get_embedding_provider().embed_documents(texts)
-
-    document = Document(source_path=str(path), title=path.stem, content_hash=content_hash)
-    session.add(document)
-    await session.flush()
 
     # strict=True: if the embedder returns a different number of vectors than we
     # sent chunks, fail loudly instead of silently dropping the tail.
@@ -313,17 +375,9 @@ async def ingest_json_file(session: AsyncSession, path: Path) -> str:
 
 
 async def ingest_directory(directory: Path) -> dict[str, int]:
-    """Ingest every .docx and .json in `directory`, one transaction per file so
-    a bad source cannot roll back the ones already processed."""
+    """Ingest all .json files in a directory, returning a summary of results."""
     summary = {"ingested": 0, "unchanged": 0, "skipped": 0}
     container = get_container()
-
-    for path in sorted(directory.glob("*.docx")):
-        async with container.session() as session:
-            result = await ingest_file(session, path)
-
-        summary[result] += 1
-        print(f"[{result}] {path.name}")
 
     for path in sorted(directory.glob("*.json")):
         async with container.session() as session:

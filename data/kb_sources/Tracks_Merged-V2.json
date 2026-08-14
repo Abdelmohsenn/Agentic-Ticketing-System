@@ -78,7 +78,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "267 hrs",
@@ -257,7 +257,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "General Foundation Courses",
             "Hours": "186 hrs",
@@ -409,7 +409,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Design Concept",
             "Hours": "115 hrs",
@@ -561,7 +561,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "404 hrs",
@@ -719,7 +719,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "72 hrs",
@@ -885,7 +885,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "144 hrs",
@@ -1047,7 +1047,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "180 hrs",
@@ -1210,7 +1210,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "288 hrs",
@@ -1352,7 +1352,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Design Concept",
             "Hours": "115 hrs",
@@ -1490,7 +1490,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Design Concept",
             "Hours": "320 hrs",
@@ -1625,7 +1625,7 @@
           ],
           "Minimum Grade": "Fair"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "171 hrs",
@@ -1782,7 +1782,7 @@
           ],
           "Minimum Grade": "Fair"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "207 hrs",
@@ -1922,7 +1922,7 @@
           ],
           "Minimum Grade": "Pass"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "General Courses",
             "Hours": "261 hrs",
@@ -2091,7 +2091,7 @@
           ],
           "Minimum Grade": "Pass"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "General Courses",
             "Hours": "141 hrs",
@@ -2248,7 +2248,7 @@
           ],
           "Minimum Grade": "Pass"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Core Courses",
             "Hours": "678 hrs",
@@ -2400,7 +2400,7 @@
           ],
           "Minimum Grade": "Fair"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "456 hrs",
@@ -2589,7 +2589,7 @@
           ],
           "Minimum Grade": "Fair"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "234 hrs",
@@ -2735,7 +2735,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "111 hrs",
@@ -2897,7 +2897,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "429 hrs",
@@ -3049,7 +3049,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "99 hrs",
@@ -3207,7 +3207,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "156 hrs",
@@ -3334,7 +3334,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Core Courses",
             "Hours": "560 hrs",
@@ -3480,7 +3480,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "327 hrs",
@@ -3646,7 +3646,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Core Courses",
             "Hours": "379 hrs",
@@ -3763,7 +3763,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Software Engineering Foundations",
             "Hours": "270 hrs",
@@ -3973,7 +3973,7 @@
           ],
           "Minimum Grade": "Good or higher"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Software Development Fundamentals",
             "Hours": "249 hrs",
@@ -4146,7 +4146,7 @@
           "Minimum Grade": "Good or higher",
           "Notes": "Prerequisites of basic programming skills required."
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Software Development Fundamentals",
             "Hours": "246 hrs",
@@ -4313,7 +4313,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Software Development Fundamentals",
             "Hours": "369 hrs",
@@ -4493,7 +4493,7 @@
           ],
           "Minimum Grade": "Good or higher"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "231 hrs",
@@ -4656,7 +4656,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "219 hrs",
@@ -4825,7 +4825,7 @@
           ],
           "Minimum Grade": "Good"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Software Engineering Foundations",
             "Hours": "291 hrs",
@@ -5016,7 +5016,7 @@
           ],
           "Minimum Grade": "Good or higher"
         },
-        "Program Content": [
+        "Program Total Courses and Content": [
           {
             "Category": "Fundamental Courses",
             "Hours": "411 hrs",

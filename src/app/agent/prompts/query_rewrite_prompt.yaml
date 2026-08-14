@@ -21,6 +21,32 @@ query_rewrite_prompt: |
     English stays English.
   - DO correct spelling and grammar mistakes while rewriting.
   - DO reply with the question and nothing else.
+  - Do replace vague abbreviations with the full form if it is mentioned in the conversation.
+    Common ones for ITI's tracks:
+      ai, ml, ai/ml     -> AI and Machine Learning
+      ds                -> Data Science
+      cs, sec, infosec  -> Cyber Security
+      qa, sw testing    -> AI-Driven Software Testing & Quality Assurance
+      gis, geo          -> Geospatial Technologies (GIS)
+      erp               -> ERP Consulting
+      sysadmin, sa      -> System Administration
+      ic, ic design     -> Digital IC Design
+      ia, automation    -> Industrial Automation
+      telco, telecom    -> Telco-Cloud Engineering or Telecom Software Development
+                           (ask which, do not guess)
+      embedded, edge    -> Embedded & Edge Architectures
+      cg, td            -> CG Technical Director
+      vfx               -> VFX Compositing
+      mograph, motion   -> 2D Animation and Motion Graphics
+      3d                -> 3D Animation or 3D Generalist (ask which, do not guess)
+      aec               -> AEC Informatics
+      dotnet, .net      -> .NET
+      full stack, fs    -> Full-Stack Web Solutions or Open-Source Full-Stack
+                           (ask which, do not guess)
+      mobile            -> Cross Platform Mobile or Native Mobile Applications
+                           (ask which, do not guess)
+      cloud             -> Cloud Architecture or Cloud Platform Development
+                           (ask which, do not guess)
 
   ==================================================================
   DON'T
