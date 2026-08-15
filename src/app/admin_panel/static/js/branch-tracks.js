@@ -1,91 +1,169 @@
 /**
- * The branch_tracks editor: a list of branches, each with its own list of
- * tracks. Two levels of add and remove, which is the one part of this form a
- * plain HTML control cannot express.
+ * Tracks by branch: pick one branch, see and edit only that branch's tracks.
  *
- * State lives in the DOM, not beside it. read() walks the rows at the moment it
- * is called, so there is no second copy to fall out of sync with what the user
- * can see.
+ * The branch list comes from the Branches field above, so the two can never
+ * disagree about which locations exist. Tracks are picked from the known list,
+ * with a way in for anything not on it.
+ *
+ * All of it still saves as the same list of {branch, tracks} the API already
+ * takes -- this is a different way of editing the data, not different data.
  */
 
-import { chipList, errorSlot, notifyChange } from "./widgets.js";
+import { TRACK_OPTIONS, fillSelect } from "./reference.js";
+import { chipBox, errorSlot, mustFind, notifyChange } from "./widgets.js";
 
 export function branchTracksField(fieldEl, name) {
-  const container = fieldEl.querySelector("[data-branches]");
-  const addButton = fieldEl.querySelector("[data-add-branch]");
-  const template = document.getElementById("tpl-branch");
+  const branchSelect = mustFind(fieldEl, "[data-branch-select]");
+  const panel = mustFind(fieldEl, "[data-track-panel]");
+  const emptyHint = mustFind(fieldEl, "[data-empty-hint]");
+  const currentLabel = mustFind(fieldEl, "[data-current-branch]");
+  const noTracks = mustFind(fieldEl, "[data-no-tracks]");
 
-  // Each row's track list, keyed by the row element. A WeakMap so a removed row
-  // takes its entry with it.
-  const trackLists = new WeakMap();
+  const trackSelect = mustFind(fieldEl, "[data-track-select]");
+  const trackAdd = mustFind(fieldEl, "[data-track-add]");
+  const customInput = mustFind(fieldEl, "[data-custom-track]");
+  const customAdd = mustFind(fieldEl, "[data-custom-add]");
 
-  function addRow({ branch = "", tracks = [] } = {}) {
-    const row = template.content.firstElementChild.cloneNode(true);
-    const nameInput = row.querySelector("[data-branch-name]");
+  /** branch -> tracks. A Map so the saved order stays the order it was built. */
+  let tracksByBranch = new Map();
+  /** Branch names taken from the Branches field. */
+  let branchNames = [];
+  let selected = "";
+  /** What the dropdown currently offers, so it is only rebuilt when that changes. */
+  let renderedOptions = "";
 
-    nameInput.value = branch;
-
-    const tracksList = chipList(row);
-    tracksList.write(tracks);
-    trackLists.set(row, tracksList);
-
-    row.querySelector("[data-remove-branch]").addEventListener("click", () => {
-      row.remove();
-      notifyChange(fieldEl);
-    });
-
-    container.append(row);
-    return row;
-  }
-
-  function rows() {
-    return Array.from(container.children);
-  }
-
-  function readRow(row) {
-    return {
-      branch: row.querySelector("[data-branch-name]").value.trim(),
-      tracks: trackLists.get(row).read(),
-    };
-  }
-
-  addButton.addEventListener("click", () => {
-    const row = addRow();
-    row.querySelector("[data-branch-name]").focus();
+  const chips = chipBox(fieldEl.querySelector("[data-chips]"), () => {
+    if (selected) tracksByBranch.set(selected, chips.values());
+    refreshTrackPicker();
+    refreshEmptyStates();
     notifyChange(fieldEl);
   });
+
+  // --- Rendering ----------------------------------------------------------
+
+  function orphanBranches() {
+    // Branches that still hold tracks but are no longer in the Branches list.
+    // They stay selectable, otherwise their tracks would be saved forever with
+    // no way to see or remove them.
+    return [...tracksByBranch.keys()].filter(
+      (branch) => !branchNames.includes(branch) && (tracksByBranch.get(branch) || []).length > 0,
+    );
+  }
+
+  function refreshBranchPicker() {
+    const orphans = orphanBranches();
+    const groups = [];
+
+    if (branchNames.length > 0) groups.push({ group: "Branches", options: branchNames });
+    if (orphans.length > 0) groups.push({ group: "No longer in the Branches list", options: orphans });
+
+    const available = groups.flatMap((group) => group.options);
+    if (!available.includes(selected)) selected = "";
+
+    // Rebuilding the options resets the dropdown's value, and this runs on
+    // every keystroke anywhere in the form. A <select> fires `input` before
+    // `change`, so a blind rebuild lands between the two and throws away the
+    // branch the user just picked. Only touch it when the choices differ.
+    const signature = groups.map((group) => `${group.group}=${group.options.join(",")}`).join("|");
+    if (signature !== renderedOptions) {
+      fillSelect(branchSelect, groups, { placeholder: "Choose a branch", keep: selected });
+      renderedOptions = signature;
+    }
+
+    const hasAny = available.length > 0;
+    branchSelect.hidden = !hasAny;
+    emptyHint.hidden = hasAny;
+  }
+
+  function refreshTrackPicker() {
+    fillSelect(trackSelect, TRACK_OPTIONS, {
+      placeholder: "Choose a track",
+      taken: chips.values(),
+    });
+    trackAdd.disabled = !trackSelect.value;
+  }
+
+  function refreshEmptyStates() {
+    noTracks.hidden = chips.values().length > 0;
+  }
+
+  function showBranch(branch) {
+    selected = branch;
+    panel.hidden = !branch;
+    if (!branch) return;
+
+    currentLabel.textContent = branch;
+    chips.write(tracksByBranch.get(branch) || []);
+    refreshTrackPicker();
+    refreshEmptyStates();
+  }
+
+  // --- Events -------------------------------------------------------------
+
+  // Both events: `input` arrives first, so this records the choice before any
+  // listener further up the form reacts to it.
+  const onPickBranch = () => showBranch(branchSelect.value);
+  branchSelect.addEventListener("input", onPickBranch);
+  branchSelect.addEventListener("change", onPickBranch);
+
+  trackSelect.addEventListener("change", () => {
+    trackAdd.disabled = !trackSelect.value;
+  });
+
+  trackAdd.addEventListener("click", () => {
+    if (trackSelect.value) chips.add(trackSelect.value);
+  });
+
+  function addCustomTrack() {
+    if (chips.add(customInput.value)) customInput.value = "";
+    customInput.focus();
+  }
+
+  customAdd.addEventListener("click", addCustomTrack);
+
+  customInput.addEventListener("keydown", (event) => {
+    if (event.key !== "Enter") return;
+    // Otherwise Enter submits the whole form instead of adding the track.
+    event.preventDefault();
+    addCustomTrack();
+  });
+
+  // --- Controller ---------------------------------------------------------
 
   return {
     name,
     element: fieldEl,
     ...errorSlot(fieldEl),
 
-    /**
-     * Rows left completely blank are dropped -- clicking "Add branch" and then
-     * thinking better of it should not save an empty entry. A row with tracks
-     * but no name is kept so validate() can complain about it rather than
-     * silently discarding the tracks the user typed.
-     */
+    /** Branches with no tracks are not saved -- there is nothing to say about them. */
     read() {
-      return rows()
-        .map(readRow)
-        .filter((entry) => entry.branch || entry.tracks.length > 0);
+      return [...tracksByBranch]
+        .map(([branch, tracks]) => ({ branch, tracks }))
+        .filter((entry) => entry.tracks.length > 0);
     },
 
     write(entries) {
-      container.replaceChildren();
-      for (const entry of entries || []) addRow(entry);
+      tracksByBranch = new Map((entries || []).map((entry) => [entry.branch, [...entry.tracks]]));
+      selected = "";
+      // The data underneath changed, so the dropdown must be rebuilt even if it
+      // happens to offer the same names.
+      renderedOptions = "";
+      refreshBranchPicker();
+      showBranch("");
     },
 
-    validate() {
-      const unnamed = rows().map(readRow).some((entry) => !entry.branch && entry.tracks.length > 0);
-      return unnamed ? "Every branch needs a name before it can be saved." : null;
+    /** Follows the Branches field, so this dropdown always offers what exists. */
+    sync(values) {
+      branchNames = values.branches || [];
+
+      const previous = selected;
+      refreshBranchPicker();
+      // Only when the branch went away -- e.g. removed from the Branches list
+      // with no tracks left to keep it selectable.
+      if (selected !== previous) showBranch(selected);
     },
 
-    focus() {
-      const first = container.querySelector("[data-branch-name]");
-      if (first) first.focus();
-      else addButton.focus();
-    },
+    validate: () => null,
+    focus: () => branchSelect.focus(),
   };
 }

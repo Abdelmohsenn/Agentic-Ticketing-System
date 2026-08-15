@@ -2,7 +2,7 @@
  * Wiring: load the facts, track what changed, save only that.
  */
 
-import { ApiError, getInfo, getPreview, saveInfo } from "./api.js";
+import { ApiError, getInfo, saveInfo } from "./api.js";
 import { createControllers } from "./fields.js";
 import { diff, mergeIntoPristine, setPristine } from "./state.js";
 import { CHANGE_EVENT } from "./widgets.js";
@@ -11,14 +11,34 @@ const form = document.getElementById("info-form");
 const saveButton = document.getElementById("save");
 const dirtyState = document.getElementById("dirty-state");
 const banner = document.getElementById("banner");
-const preview = document.getElementById("preview");
 
 const SAVE_LABEL = saveButton.textContent;
 
-const controllers = createControllers(form);
-let dirty = false;
+// Bumped whenever these files change, so a stale browser is obvious in the
+// console rather than looking like one broken feature.
+const BUILD = "2026-08-15.3";
+console.info(`ITI admin panel, build ${BUILD}`);
 
-// --- Rendering -------------------------------------------------------------
+let controllers;
+try {
+  controllers = createControllers(form);
+} catch (error) {
+  console.error(error);
+  const notice = document.getElementById("banner");
+  notice.textContent =
+    "This page is out of date: your browser is running an older copy of it. " +
+    "Reload with Ctrl+Shift+R (Cmd+Shift+R on a Mac).";
+  notice.dataset.tone = "error";
+  notice.hidden = false;
+  throw error;
+}
+
+let dirty = false;
+// Until the current values are safely in hand, saving would post a form full of
+// blanks over real data. Nothing is savable before a successful load.
+let loaded = false;
+
+// --- Banner ----------------------------------------------------------------
 
 function showBanner(message, tone, action = null) {
   banner.replaceChildren(document.createTextNode(message));
@@ -38,12 +58,6 @@ function showBanner(message, tone, action = null) {
 function hideBanner() {
   banner.hidden = true;
   banner.replaceChildren();
-}
-
-function renderPreview(text) {
-  const empty = !text || !text.trim();
-  preview.textContent = empty ? "Nothing set yet, so the assistant is told nothing about ITI." : text;
-  preview.toggleAttribute("data-empty", empty);
 }
 
 // --- Reading and writing the form -----------------------------------------
@@ -68,8 +82,18 @@ function clearAllErrors() {
   }
 }
 
+/** Lets fields that depend on another field catch up (branch editor on branches). */
+function syncAll(values) {
+  for (const controller of controllers.values()) {
+    if (controller.sync) controller.sync(values);
+  }
+}
+
 function updateDirty() {
-  dirty = Object.keys(diff(readAll())).length > 0;
+  const values = readAll();
+  syncAll(values);
+
+  dirty = loaded && Object.keys(diff(values)).length > 0;
   saveButton.disabled = !dirty;
   dirtyState.textContent = dirty ? "Unsaved changes" : "";
   dirtyState.dataset.state = dirty ? "dirty" : "clean";
@@ -127,12 +151,11 @@ async function onSubmit(event) {
     // Mirror the server's merge rather than re-fetching: it applied exactly
     // this payload on top of exactly this baseline.
     mergeIntoPristine(payload);
-    renderPreview(result.preview);
     updateDirty();
 
     const count = (result.updated || Object.keys(payload)).length;
     showBanner(
-      `Saved ${count} field${count === 1 ? "" : "s"}. The assistant keeps answering with its old text until the chat app restarts.`,
+      `Saved ${count} change${count === 1 ? "" : "s"}. The assistant keeps giving out the old information until the chat app is restarted.`,
       "warn",
     );
   } catch (error) {
@@ -154,29 +177,31 @@ async function load() {
   hideBanner();
 
   try {
-    // Independent reads, so do not make one wait for the other.
-    const [info, previewResult] = await Promise.all([getInfo(), getPreview()]);
+    const info = await getInfo();
 
     writeAll(info);
     // Baseline from the populated form, not the raw response: read() trims and
     // normalises, and a freshly loaded form must register as clean.
     setPristine(readAll());
-    renderPreview(previewResult.preview);
+    loaded = true;
     updateDirty();
   } catch (error) {
     const message =
-      error instanceof ApiError
-        ? error.message
-        : "Could not load the current settings.";
+      error instanceof ApiError ? error.message : "Could not load the current settings.";
     if (!(error instanceof ApiError)) console.error(error);
 
-    showBanner(message, "error", { label: "Retry", onClick: load });
-    preview.textContent = "";
+    loaded = false;
+    updateDirty();
+    showBanner(`${message} Nothing can be saved until this loads.`, "error", {
+      label: "Retry",
+      onClick: load,
+    });
   }
 }
 
 form.addEventListener("submit", onSubmit);
 form.addEventListener("input", updateDirty);
+form.addEventListener("change", updateDirty);
 form.addEventListener(CHANGE_EVENT, updateDirty);
 
 window.addEventListener("beforeunload", (event) => {

@@ -1,14 +1,24 @@
 /**
- * Widget primitives shared by the plain list fields and by the nested branch
- * editor. They live here rather than in fields.js so branch-tracks.js can use
- * them without the two modules importing each other.
+ * Widget primitives shared by several fields. They live here rather than in
+ * fields.js so the branch and program editors can use them without those
+ * modules importing each other.
  */
 
-/** Fired when a widget changes structurally (chip added, branch removed). */
+/** Fired when a widget changes structurally (chip added, row removed). */
 export const CHANGE_EVENT = "panel:change";
 
 export function notifyChange(element) {
   element.dispatchEvent(new CustomEvent(CHANGE_EVENT, { bubbles: true }));
+}
+
+/**
+ * Finds an element the widget cannot work without, naming it if it is absent.
+ * A missing hook means the script and the markup are different versions.
+ */
+export function mustFind(root, selector) {
+  const element = root.querySelector(selector);
+  if (!element) throw new Error(`markup is missing ${selector}`);
+  return element;
 }
 
 /** Error display, identical for every widget. */
@@ -30,65 +40,51 @@ export function errorSlot(fieldEl) {
 }
 
 /**
- * The add/remove chip behaviour, shared by the standalone list fields and by
- * the track list inside each branch row.
+ * A removable list of values rendered as chips.
  *
- * `root` must contain [data-chips], [data-chip-input] and [data-chip-add].
+ * Only the display and removal live here; what feeds it differs per field (a
+ * dropdown for branches, a dropdown plus free text for tracks, a text box for
+ * social links), so each field wires its own source and calls add().
+ *
+ * `onChange` fires on add and remove, never on write() -- switching which
+ * branch is on screen repaints the chips but changes no data.
  */
-export function chipList(root) {
-  const list = root.querySelector("[data-chips]");
-  const input = root.querySelector("[data-chip-input]");
-  const addButton = root.querySelector("[data-chip-add]");
+export function chipBox(listEl, onChange) {
   const template = document.getElementById("tpl-chip");
 
   function values() {
-    return Array.from(list.querySelectorAll("[data-chip-text]"), (el) => el.textContent);
+    return Array.from(listEl.querySelectorAll("[data-chip-text]"), (el) => el.textContent);
   }
 
   function append(text) {
     const chip = template.content.firstElementChild.cloneNode(true);
     chip.querySelector("[data-chip-text]").textContent = text;
     chip.querySelector("[data-chip-remove]").setAttribute("aria-label", `Remove ${text}`);
-    list.append(chip);
+    listEl.append(chip);
   }
 
-  function addFromInput() {
-    const text = input.value.trim();
-    if (!text) return;
-
-    // Silently ignoring a duplicate beats adding a second identical chip the
-    // user then has to hunt down and remove.
-    if (!values().includes(text)) {
-      append(text);
-      notifyChange(root);
-    }
-
-    input.value = "";
-    input.focus();
-  }
-
-  addButton.addEventListener("click", addFromInput);
-
-  input.addEventListener("keydown", (event) => {
-    if (event.key !== "Enter") return;
-    // Without this the Enter submits the whole form instead of adding a chip.
-    event.preventDefault();
-    addFromInput();
-  });
-
-  list.addEventListener("click", (event) => {
+  listEl.addEventListener("click", (event) => {
     const remove = event.target.closest("[data-chip-remove]");
     if (!remove) return;
     remove.closest(".chip").remove();
-    notifyChange(root);
+    onChange();
   });
 
   return {
-    read: values,
+    values,
+
+    /** Returns false when the value was blank or already present. */
+    add(text) {
+      const value = (text || "").trim();
+      if (!value || values().includes(value)) return false;
+      append(value);
+      onChange();
+      return true;
+    },
+
     write(items) {
-      list.replaceChildren();
+      listEl.replaceChildren();
       for (const item of items || []) append(item);
     },
-    focus: () => input.focus(),
   };
 }

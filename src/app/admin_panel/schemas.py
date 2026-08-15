@@ -14,7 +14,7 @@ class reads top to bottom the way the rendered list does.
 
 from __future__ import annotations
 
-from pydantic import Field
+from pydantic import Field, model_validator
 
 from app.schemas import AppModel
 
@@ -34,6 +34,21 @@ class BranchTracks(AppModel):
         return f"{self.branch}: {', '.join(self.tracks)}"
 
 
+class ProgramInfo(AppModel):
+    """A program and how it is delivered — the mode differs per program."""
+
+    name: str = Field(description="Program name, e.g. 'Nine Months Professional Training'.")
+    delivery_mode: str | None = Field(
+        default=None,
+        description="How this program runs: online, on-site, or blended.",
+    )
+
+    def render(self) -> str:
+        if not self.delivery_mode:
+            return self.name
+        return f"{self.name} ({self.delivery_mode})"
+
+
 class ITIInfo(AppModel):
     """
     ITI facts injected into the system prompt.
@@ -47,7 +62,10 @@ class ITIInfo(AppModel):
     founded: str | None = Field(default=None, description="Year or date ITI was established.")
 
     # --- Program facts ---
-    programs: list[str] = Field(default_factory=list, description="Programs ITI offers.")
+    programs: list[ProgramInfo] = Field(
+        default_factory=list,
+        description="Programs ITI offers, each with its own delivery mode.",
+    )
     duration: str | None = Field(default=None, description="How long the training runs.")
     funding: str | None = Field(default=None, description="Who funds it and what applicants pay.")
     eligibility: str | None = Field(default=None, description="Who may apply.")
@@ -58,7 +76,6 @@ class ITIInfo(AppModel):
         default_factory=list,
         description="Which tracks run at which branch.",
     )
-    delivery_mode: str | None = Field(default=None, description="Online, on-site, or blended.")
 
     # --- Dates ---
     admission_starts: str | None = Field(default=None, description="When applications open.")
@@ -84,7 +101,6 @@ FIELD_LABELS: dict[str, str] = { # changeable fields
     "eligibility": "Who may apply",
     "branches": "Branches",
     "branch_tracks": "Tracks by branch",
-    "delivery_mode": "Delivery mode",
     "admission_starts": "Admission opens",
     "admission_ends": "Admission closes",
     "program_starts": "Program starts",
@@ -104,6 +120,9 @@ def _render_value(value: object) -> str:
         return ""
 
     if isinstance(value, BranchTracks):
+        return value.render()
+
+    if isinstance(value, ProgramInfo):
         return value.render()
 
     if isinstance(value, list):

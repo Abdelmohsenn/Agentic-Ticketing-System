@@ -79,10 +79,6 @@ export function getInfo() {
   return request("/admin/info");
 }
 
-export function getPreview() {
-  return request("/admin/info/preview");
-}
-
 export function saveInfo(payload) {
   return request("/admin/info", {
     method: "POST",

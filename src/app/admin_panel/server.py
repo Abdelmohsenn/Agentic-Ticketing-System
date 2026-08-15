@@ -29,8 +29,27 @@ if str(_SRC_DIR) not in sys.path:
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
+from starlette.responses import Response
 
 from app.admin_panel.routes import router as admin_router
+
+
+class RevalidatedStaticFiles(StaticFiles):
+    """
+    Serves the UI with "no-cache", meaning the browser must check with us
+    before reusing a file.
+
+    Without it browsers cache the ES modules on their own guess of a lifetime
+    and go on running an old build after the files have changed -- so half the
+    page is the new version and half is not, which looks like a broken feature
+    rather than a stale file. The ETag is still sent, so an unchanged file costs
+    a 304 rather than a re-download.
+    """
+
+    def file_response(self, *args, **kwargs) -> Response:
+        response = super().file_response(*args, **kwargs)
+        response.headers["Cache-Control"] = "no-cache"
+        return response
 
 app = FastAPI(
     title="ITI Admin Panel",
@@ -50,7 +69,7 @@ def health() -> dict[str, str]:
 # are matched first, and everything else falls through to the static files.
 app.mount(
     "/",
-    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    RevalidatedStaticFiles(directory=Path(__file__).parent / "static", html=True),
     name="ui",
 )
 
