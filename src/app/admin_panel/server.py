@@ -28,6 +28,7 @@ if str(_SRC_DIR) not in sys.path:
     sys.path.insert(0, str(_SRC_DIR))
 
 from fastapi import FastAPI
+from fastapi.staticfiles import StaticFiles
 
 from app.admin_panel.routes import router as admin_router
 
@@ -41,6 +42,17 @@ app.include_router(admin_router)
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+# The editing UI, served by this same app so there is one port to run and one
+# origin to call -- no CORS, no second process. Mounted last because a mount at
+# "/" matches every path: routes registered above it (/admin/*, /health, /docs)
+# are matched first, and everything else falls through to the static files.
+app.mount(
+    "/",
+    StaticFiles(directory=Path(__file__).parent / "static", html=True),
+    name="ui",
+)
 
 
 if __name__ == "__main__":

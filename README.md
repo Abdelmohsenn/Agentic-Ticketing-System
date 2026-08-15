@@ -100,11 +100,18 @@ It runs as its own server, separate from the chat app — so the admin endpoints
 are never exposed on the same port as the public webhooks:
 
 ```bash
-uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx --with pyyaml --with pydantic --with pydantic-settings uvicorn app.admin_panel.server:app --app-dir src --host 127.0.0.1 --port 8050
+uv run uvicorn app.admin_panel.server:app --app-dir src --host 127.0.0.1 --port 8050
 ```
 
-Then open **http://localhost:8050/docs** — every field is a labelled form, which
-beats writing JSON by hand.
+Then open **http://localhost:8050** for the editing UI: the fields grouped into
+sections, chip editors for the list fields, a nested editor for tracks-by-branch,
+and a live preview of exactly what the assistant will be told.
+
+The UI is plain HTML, CSS and JavaScript in `src/app/admin_panel/static/`, served
+by this same app. There is no build step and no Node — edit a file and refresh.
+
+**http://localhost:8050/docs** still works and is the quicker route for a
+one-off change or for seeing the raw request and response.
 
 | Method | Path | What it does |
 | --- | --- | --- |

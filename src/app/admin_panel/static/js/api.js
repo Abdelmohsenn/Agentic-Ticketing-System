@@ -1,0 +1,92 @@
+/**
+ * Every call to the admin API, and the one place its two error shapes get
+ * turned into something the UI can render.
+ *
+ * The server answers a failed POST in two different ways: `detail` is a plain
+ * string for app-level refusals ("No fields supplied."), and an array of
+ * {type, loc, msg, input} objects when pydantic rejects the body. Callers
+ * should not have to know that, so both become an ApiError carrying a
+ * user-facing message plus, when the server told us, which field is at fault.
+ */
+
+export class ApiError extends Error {
+  /**
+   * @param {string} message   shown to the user
+   * @param {Record<string,string>} fieldErrors  field name -> message
+   */
+  constructor(message, fieldErrors = {}) {
+    super(message);
+    this.name = "ApiError";
+    this.fieldErrors = fieldErrors;
+  }
+}
+
+function toApiError(status, body) {
+  const detail = body && body.detail;
+
+  if (typeof detail === "string") {
+    return new ApiError(detail);
+  }
+
+  if (Array.isArray(detail)) {
+    const fieldErrors = {};
+    for (const item of detail) {
+      // loc is ["body", "<field>", ...] -- index 1 is the field we render.
+      const field = item && Array.isArray(item.loc) ? item.loc[1] : null;
+      if (typeof field === "string" && !(field in fieldErrors)) {
+        fieldErrors[field] = item.msg || "This value was rejected.";
+      }
+    }
+
+    const count = Object.keys(fieldErrors).length;
+    if (count > 0) {
+      return new ApiError(
+        `${count} field${count === 1 ? "" : "s"} could not be saved. See the message${count === 1 ? "" : "s"} below.`,
+        fieldErrors,
+      );
+    }
+  }
+
+  return new ApiError(`The server rejected the request (HTTP ${status}).`);
+}
+
+async function request(path, options = {}) {
+  let response;
+
+  try {
+    response = await fetch(path, options);
+  } catch (cause) {
+    console.error(`Request to ${path} failed`, cause);
+    throw new ApiError("Could not reach the admin server. Check that it is still running, then retry.");
+  }
+
+  let body = null;
+  try {
+    body = await response.json();
+  } catch {
+    // A body-less or non-JSON response is only a problem if it also failed;
+    // toApiError falls back to the status code in that case.
+  }
+
+  if (!response.ok) {
+    throw toApiError(response.status, body);
+  }
+
+  return body;
+}
+
+export function getInfo() {
+  return request("/admin/info");
+}
+
+export function getPreview() {
+  return request("/admin/info/preview");
+}
+
+export function saveInfo(payload) {
+  return request("/admin/info", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+}
