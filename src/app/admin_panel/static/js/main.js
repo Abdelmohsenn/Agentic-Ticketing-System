@@ -2,7 +2,7 @@
  * Wiring: load the facts, track what changed, save only that.
  */
 
-import { ApiError, getInfo, saveInfo } from "./api.js";
+import { ApiError, getCurrentAdmin, getInfo, logout, saveInfo } from "./api.js";
 import { createControllers } from "./fields.js";
 import { diff, mergeIntoPristine, setPristine } from "./state.js";
 import { CHANGE_EVENT } from "./widgets.js";
@@ -11,6 +11,8 @@ const form = document.getElementById("info-form");
 const saveButton = document.getElementById("save");
 const dirtyState = document.getElementById("dirty-state");
 const banner = document.getElementById("banner");
+const who = document.getElementById("who");
+const signOutButton = document.getElementById("signout");
 
 const SAVE_LABEL = saveButton.textContent;
 
@@ -177,7 +179,13 @@ async function load() {
   hideBanner();
 
   try {
-    const info = await getInfo();
+    // Independent reads, so neither waits on the other.
+    const [info, admin] = await Promise.all([getInfo(), getCurrentAdmin()]);
+
+    who.replaceChildren();
+    who.append("Signed in as ", Object.assign(document.createElement("strong"), {
+      textContent: admin.name || admin.email,
+    }));
 
     writeAll(info);
     // Baseline from the populated form, not the raw response: read() trims and
@@ -198,6 +206,21 @@ async function load() {
     });
   }
 }
+
+signOutButton.addEventListener("click", async () => {
+  if (dirty && !window.confirm("You have unsaved changes. Sign out anyway?")) return;
+
+  signOutButton.disabled = true;
+  try {
+    await logout();
+  } catch (error) {
+    // Signing out locally still beats leaving them stuck on the page.
+    console.error("Sign-out request failed", error);
+  }
+  // Past this point nothing should warn about losing edits.
+  dirty = false;
+  location.replace("/login");
+});
 
 form.addEventListener("submit", onSubmit);
 form.addEventListener("input", updateDirty);

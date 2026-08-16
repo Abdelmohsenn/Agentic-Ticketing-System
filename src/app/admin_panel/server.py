@@ -29,9 +29,16 @@ if str(_SRC_DIR) not in sys.path:
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from starlette.responses import Response
+from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import FileResponse, Response
 
+from app.admin_panel.auth_routes import router as auth_router
+from app.admin_panel.gate import enforce_sign_in
 from app.admin_panel.routes import router as admin_router
+from app.admin_panel.security import SESSION_IDLE, session_secret
+from app.core.config import get_settings
+
+_STATIC_DIR = Path(__file__).parent / "static"
 
 
 class RevalidatedStaticFiles(StaticFiles):
@@ -56,11 +63,39 @@ app = FastAPI(
     description="Edit the ITI facts the assistant states. Changes apply on the next restart of the chat app.",
 )
 app.include_router(admin_router)
+app.include_router(auth_router)
 
 
 @app.get("/health")
 def health() -> dict[str, str]:
     return {"status": "ok"}
+
+
+@app.get("/login", include_in_schema=False)
+def login_page() -> FileResponse:
+    """The sign-in page, served by name so the URL is /login and not /login.html."""
+    return FileResponse(_STATIC_DIR / "login.html", headers={"Cache-Control": "no-cache"})
+
+
+# Order matters, and it reads backwards: the middleware added last runs first.
+# The gate reads request.session, so SessionMiddleware has to have run by then,
+# which means it must be added after the gate.
+app.middleware("http")(enforce_sign_in)
+
+app.add_middleware(
+    SessionMiddleware,
+    # Read at import: with no secret the panel cannot sign anything, and
+    # starting anyway would mean serving an unprotected editor. It stops here
+    # and says which line to add to .env.
+    secret_key=session_secret(get_settings()),
+    session_cookie="iti_admin",
+    max_age=int(SESSION_IDLE.total_seconds()),
+    same_site="lax",
+    # No Secure flag, because that would make browsers drop the cookie over
+    # http://localhost and every sign-in would silently fail. Set this to True
+    # when the panel is served over HTTPS.
+    https_only=False,
+)
 
 
 # The editing UI, served by this same app so there is one port to run and one

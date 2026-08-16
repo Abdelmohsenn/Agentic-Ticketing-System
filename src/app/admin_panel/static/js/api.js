@@ -68,6 +68,15 @@ async function request(path, options = {}) {
     // toApiError falls back to the status code in that case.
   }
 
+  // The session ended, so there is nothing useful to show on this page and no
+  // error worth rendering -- send them to sign in and come back here after.
+  if (response.status === 401) {
+    location.replace(`/login?next=${encodeURIComponent(location.pathname)}`);
+    // Never settles: the navigation is already underway, and resolving would
+    // let the caller paint an error over a page that is leaving.
+    return new Promise(() => {});
+  }
+
   if (!response.ok) {
     throw toApiError(response.status, body);
   }
@@ -77,6 +86,14 @@ async function request(path, options = {}) {
 
 export function getInfo() {
   return request("/admin/info");
+}
+
+export function getCurrentAdmin() {
+  return request("/auth/me");
+}
+
+export function logout() {
+  return request("/auth/logout", { method: "POST" });
 }
 
 export function saveInfo(payload) {
