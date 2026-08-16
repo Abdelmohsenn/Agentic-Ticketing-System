@@ -213,6 +213,78 @@ def test_total_tracks_counts_across_all_categories_not_per_category() -> None:
     assert {m["total_tracks"] for _, m in pipeline.extract_tracks_chunks(TRACKS_PAYLOAD)} == {3}
 
 
+def test_track_id_never_becomes_a_chunk_of_its_own() -> None:
+    """Track_ID sits beside the sections but identifies the track rather than
+    describing it. Emitted as a section it would be embedded and could be
+    returned as an answer."""
+    payload = {
+        "Program": "P",
+        "Scope": {"C": {"T": {"Track_ID": 7, "Track Overview": "body"}}},
+    }
+
+    chunks = pipeline.extract_tracks_chunks(payload)
+
+    assert [m["section"] for _, m in chunks] == ["Track Overview"]
+    assert "Track_ID" not in "".join(content for content, _ in chunks)
+
+
+def test_track_id_is_carried_into_metadata_for_every_chunk() -> None:
+    payload = {
+        "Program": "P",
+        "Scope": {"C": {"T": {"Track_ID": 7, "Track Overview": "a", "Job Profiles": ["b"]}}},
+    }
+
+    chunks = pipeline.extract_tracks_chunks(payload)
+
+    assert len(chunks) == 2
+    assert {m["track_id"] for _, m in chunks} == {7}
+
+
+def test_track_id_absent_leaves_the_key_out_entirely() -> None:
+    """Retrieval filters with JSONB containment, which drops any chunk missing a
+    filtered key. Writing "track_id": None would change what unrelated filters
+    match, so an unnumbered track must carry no key at all."""
+    chunks = pipeline.extract_tracks_chunks(TRACKS_PAYLOAD)
+
+    assert all("track_id" not in m for _, m in chunks)
+
+
+def test_track_id_distinguishes_two_tracks_sharing_a_name() -> None:
+    """The real knowledge base has "Architecture Design and Visualization" under
+    two different folders, so filtering on track name alone matches both."""
+    payload = {
+        "Program": "P",
+        "Scope": {
+            "Folder A": {"Shared Name": {"Track_ID": 3, "Track Overview": "first"}},
+            "Folder B": {"Shared Name": {"Track_ID": 9, "Track Overview": "second"}},
+        },
+    }
+
+    chunks = pipeline.extract_tracks_chunks(payload)
+    by_id = {m["track_id"]: m for _, m in chunks}
+
+    assert by_id[3]["category"] == "Folder A"
+    assert by_id[9]["category"] == "Folder B"
+
+
+def test_extract_one_track_matches_what_the_whole_file_walk_produces() -> None:
+    """The single-track path exists so an uploaded document can re-chunk just
+    that track. It has to agree with the full walk or a re-ingested track would
+    differ from one that was never touched."""
+    sections = TRACKS_PAYLOAD["Scope"]["Software"]["Backend"]
+
+    alone = pipeline.extract_one_track(
+        TRACKS_PAYLOAD["Program"], "Software", "Backend", sections, total_tracks=3
+    )
+    from_walk = [
+        (content, m)
+        for content, m in pipeline.extract_tracks_chunks(TRACKS_PAYLOAD)
+        if m["track"] == "Backend"
+    ]
+
+    assert alone == from_walk
+
+
 def test_missing_program_key_yields_empty_program_rather_than_raising() -> None:
     payload = {"Scope": {"C": {"T": {"S": "body"}}}}
 

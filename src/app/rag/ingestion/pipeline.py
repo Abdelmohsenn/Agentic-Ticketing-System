@@ -18,6 +18,10 @@ logger = logging.getLogger(__name__)
 CHUNK_SIZE = 800
 CHUNK_OVERLAP = 100
 
+# Keys inside a track object that identify the track rather than describe it.
+# They sit beside the sections in the JSON but must never become chunks.
+TRACK_META_KEYS = frozenset({"Track_ID"})
+
 # A chunk is (content, metadata) — metadata is stored as-is in chunk_metadata (JSONB).
 ChunkPair = tuple[str, dict[str, Any]]
 
@@ -192,30 +196,62 @@ def extract_tracks_chunks(data: dict[str, Any]) -> list[ChunkPair]:
                     type(sections).__name__,
                 )
                 continue
-            for section_name, value in sections.items():
-                header = (
-                    f"Program: {program}\n"
-                    f"Category: {category}\n"
-                    f"Track: {track_name}\n"
-                    f"Section: {section_name}\n"
-                )
-                metadata = {
-                    "source_type": "track",
-                    "program": program,
-                    "category": category,
-                    "track": track_name,
-                    "section": section_name,
-                    "total_tracks": total_tracks,
-                }
+            chunks.extend(
+                extract_one_track(program, category, track_name, sections, total_tracks)
+            )
+    return chunks
 
-                course_blocks = _course_category_blocks(value)
-                if course_blocks:
-                    chunks.extend(
-                        _chunk_course_categories(header, metadata, course_blocks)
-                    )
-                    continue
 
-                chunks.append((f"{header}{_format_value(value)}", metadata))
+def extract_one_track(
+    program: str,
+    category: str,
+    track_name: str,
+    sections: dict[str, Any],
+    total_tracks: int,
+) -> list[ChunkPair]:
+    """Chunk a single track's sections.
+
+    Split out of extract_tracks_chunks so one track can be re-chunked on its
+    own after an admin uploads a replacement document, without walking the
+    whole file.
+    """
+    chunks: list[ChunkPair] = []
+    track_id = sections.get("Track_ID")
+
+    for section_name, value in sections.items():
+        # Identity/bookkeeping keys live alongside the sections but are not
+        # content. Emitting one as its own chunk would embed "Section: Track_ID"
+        # and let it compete in retrieval as though it were an answer.
+        if section_name in TRACK_META_KEYS:
+            continue
+
+        header = (
+            f"Program: {program}\n"
+            f"Category: {category}\n"
+            f"Track: {track_name}\n"
+            f"Section: {section_name}\n"
+        )
+        metadata = {
+            "source_type": "track",
+            "program": program,
+            "category": category,
+            "track": track_name,
+            "section": section_name,
+            "total_tracks": total_tracks,
+        }
+        # Only when present. The filters in pgvector use JSONB containment,
+        # which excludes any chunk missing a key being filtered on, so writing
+        # "track_id": None would quietly change what an unrelated filter matches.
+        if track_id is not None:
+            metadata["track_id"] = track_id
+
+        course_blocks = _course_category_blocks(value)
+        if course_blocks:
+            chunks.extend(_chunk_course_categories(header, metadata, course_blocks))
+            continue
+
+        chunks.append((f"{header}{_format_value(value)}", metadata))
+
     return chunks
 
 

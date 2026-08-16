@@ -107,7 +107,7 @@
                     }
                   }
                 },
-                "Program Content": {
+                "Program Total Courses and Content": {
                   "type": "array",
                   "items": {
                     "type": "object",
