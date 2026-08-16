@@ -35,31 +35,11 @@
   --gap: 8px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --crimson: #c4344c;
-    --crimson-hover: #d9536a;
-    --crimson-bright: #e05a71;
-    --crimson-soft: #2a1620;
-    --navy: #0c1424;
-
-    --bg: #101728;
-    --surface: #1a2236;
-    --surface-sunken: #141b2c;
-    --text: #dfe3ee;
-    --heading: #eef1f8;
-    --muted: #9aa2b8;
-    --border: #2a3450;
-    --border-strong: #3b4767;
-
-    --danger: #f08a82;
-    --danger-bg: #2a1614;
-    --warn: #e0aa4f;
-    --warn-bg: #2a2113;
-    --ok: #6cc08d;
-    --ok-bg: #12261a;
-  }
-}
+/* Light only, on purpose. The public ITI site is a light interface and this
+ * panel sits beside it, so it does not follow the operating system into dark
+ * mode -- a staff tool that looks like a different product at night is worse
+ * than one that simply looks like ITI all the time. */
+:root { color-scheme: light; }
 
 *, *::before, *::after { box-sizing: border-box; }
 
@@ -247,10 +227,14 @@ body::before {
   color: var(--danger);
 }
 
+/* Listed by type rather than a bare `input` so checkboxes and buttons keep
+ * their native look. Add the type here when a new one appears, or it silently
+ * falls back to the browser's default box. */
 input[type="text"],
 input[type="url"],
 input[type="email"],
 input[type="tel"],
+input[type="password"],
 textarea,
 select {
   width: 100%;
@@ -401,12 +385,22 @@ summary:focus-visible {
   align-items: center;
 }
 
-.row .row-main { flex: 2; min-width: 0; }
-.row select { flex: 1; min-width: 0; }
+/* Name, duration, delivery mode, Remove. The name carries the row, so it gets
+ * the width; the other two are short values. */
+.row .row-main { flex: 2 1 0; min-width: 0; }
+.row .row-duration { flex: 1 1 0; min-width: 0; }
+.row select { flex: 1 1 0; min-width: 0; }
 
-@media (max-width: 640px) {
-  .row { flex-wrap: wrap; }
-  .row .row-main, .row select { flex: 1 1 100%; }
+@media (max-width: 760px) {
+  .row {
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .row .row-main { flex: 1 1 100%; }
+  /* Duration and mode share a line below the name rather than each taking a
+   * full row, which would make four programs an very long scroll. */
+  .row .row-duration, .row select { flex: 1 1 calc(50% - var(--gap)); }
 }
 
 /* --- Tracks-by-branch panel --------------------------------------------- */
@@ -440,6 +434,93 @@ summary:focus-visible {
 }
 
 .custom .chip-add { margin-top: 8px; }
+
+/* --- Sign-in page ------------------------------------------------------- */
+
+/* The banner across the top of every ITI page: navy on the left running into
+ * crimson on the right, over a faint network of lines. Reproduced here so the
+ * sign-in page belongs to the same site rather than floating on flat colour. */
+.signin-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px 24px;
+  background-color: var(--navy);
+  background-image:
+    /* Light blooming off the crimson side, and a little depth in the navy
+     * corner. Soft shapes, so nothing in the backdrop competes with the card. */
+    radial-gradient(120% 90% at 88% 18%, rgba(255, 255, 255, 0.16) 0%, transparent 55%),
+    radial-gradient(90% 80% at 8% 92%, rgba(0, 0, 0, 0.32) 0%, transparent 60%),
+    /* One large mesh scaled to cover, never tiled: a repeating tile reads as
+     * wallpaper, which is exactly what this replaces. */
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'><g fill='%23ffffff' fill-opacity='0.022'><path d='M404 710L722 678L470 900Z'/><path d='M854 0L1148 0L960 135Z'/><path d='M854 0L960 135L628 171Z'/><path d='M1354 366L1382 543L1171 509Z'/><path d='M199 778L256 900L0 900Z'/><path d='M959 322L1154 377L886 575Z'/><path d='M886 575L913 665L722 678Z'/><path d='M0 748L199 778L0 900Z'/><path d='M0 487L187 562L0 748Z'/></g><g fill='none' stroke='%23ffffff' stroke-opacity='0.055' stroke-width='1'><path d='M0 0L204 0L0 127ZM204 0L230 124L0 127ZM204 0L408 0L230 124ZM408 0L448 128L230 124ZM408 0L707 0L448 128ZM707 0L628 171L448 128ZM707 0L854 0L628 171ZM854 0L960 135L628 171ZM854 0L1148 0L960 135ZM1148 0L1104 195L960 135ZM1148 0L1353 0L1104 195ZM1353 0L1434 189L1104 195ZM1353 0L1600 0L1434 189ZM1600 0L1600 168L1434 189ZM0 127L230 124L0 417ZM230 124L165 403L0 417ZM230 124L448 128L165 403ZM448 128L428 317L165 403ZM448 128L628 171L428 317ZM628 171L632 337L428 317ZM628 171L960 135L632 337ZM960 135L959 322L632 337ZM960 135L1104 195L959 322ZM1104 195L1154 377L959 322ZM1104 195L1434 189L1154 377ZM1434 189L1354 366L1154 377ZM1434 189L1600 168L1354 366ZM1600 168L1600 308L1354 366ZM0 417L165 403L0 487ZM165 403L187 562L0 487ZM165 403L428 317L187 562ZM428 317L447 518L187 562ZM428 317L632 337L447 518ZM632 337L698 534L447 518ZM632 337L959 322L698 534ZM959 322L886 575L698 534ZM959 322L1154 377L886 575ZM1154 377L1171 509L886 575ZM1154 377L1354 366L1171 509ZM1354 366L1382 543L1171 509ZM1354 366L1600 308L1382 543ZM1600 308L1600 585L1382 543ZM0 487L187 562L0 748ZM187 562L199 778L0 748ZM187 562L447 518L199 778ZM447 518L404 710L199 778ZM447 518L698 534L404 710ZM698 534L722 678L404 710ZM698 534L886 575L722 678ZM886 575L913 665L722 678ZM886 575L1171 509L913 665ZM1171 509L1166 752L913 665ZM1171 509L1382 543L1166 752ZM1382 543L1382 765L1166 752ZM1382 543L1600 585L1382 765ZM1600 585L1600 698L1382 765ZM0 748L199 778L0 900ZM199 778L256 900L0 900ZM199 778L404 710L256 900ZM404 710L470 900L256 900ZM404 710L722 678L470 900ZM722 678L697 900L470 900ZM722 678L913 665L697 900ZM913 665L908 900L697 900ZM913 665L1166 752L908 900ZM1166 752L1190 900L908 900ZM1166 752L1382 765L1190 900ZM1382 765L1434 900L1190 900ZM1382 765L1600 698L1434 900ZM1600 698L1600 900L1434 900Z'/></g><g fill='%23ffffff' fill-opacity='0.10'><circle cx='230' cy='124' r='2.5'/><circle cx='448' cy='128' r='2.5'/><circle cx='628' cy='171' r='2.5'/><circle cx='960' cy='135' r='2.5'/><circle cx='1104' cy='195' r='2.5'/><circle cx='1434' cy='189' r='2.5'/><circle cx='165' cy='403' r='2.5'/><circle cx='428' cy='317' r='2.5'/><circle cx='632' cy='337' r='2.5'/><circle cx='959' cy='322' r='2.5'/><circle cx='1154' cy='377' r='2.5'/><circle cx='1354' cy='366' r='2.5'/><circle cx='187' cy='562' r='2.5'/><circle cx='447' cy='518' r='2.5'/><circle cx='698' cy='534' r='2.5'/><circle cx='886' cy='575' r='2.5'/><circle cx='1171' cy='509' r='2.5'/><circle cx='1382' cy='543' r='2.5'/><circle cx='199' cy='778' r='2.5'/><circle cx='404' cy='710' r='2.5'/><circle cx='722' cy='678' r='2.5'/><circle cx='913' cy='665' r='2.5'/><circle cx='1166' cy='752' r='2.5'/><circle cx='1382' cy='765' r='2.5'/></g></svg>"),
+    linear-gradient(115deg, var(--navy) 0%, #2b1c33 34%, var(--crimson-hover) 72%, var(--crimson-bright) 100%);
+  background-size: cover, cover, cover, cover;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.signin {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 36px;
+  /* Deep enough to lift the card off a dark, busy ground. */
+  box-shadow: 0 24px 60px rgba(8, 14, 28, 0.45);
+}
+
+.signin-head {
+  padding-left: 16px;
+  border-left: 4px solid var(--crimson-bright);
+  margin-bottom: 28px;
+}
+
+.signin-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--crimson-bright);
+}
+
+.signin-head h1 span { color: var(--heading); font-weight: 600; }
+
+.signin-head p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.signin .field { margin-bottom: 20px; }
+
+.signin .btn-primary {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.signin .banner { margin-bottom: 20px; }
+
+/* Sits under the card, on the gradient rather than on the card. */
+.signin-note {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* --- Signed-in identity in the top bar ---------------------------------- */
+
+.who {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.who strong {
+  color: var(--heading);
+  font-weight: 600;
+}
 
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }

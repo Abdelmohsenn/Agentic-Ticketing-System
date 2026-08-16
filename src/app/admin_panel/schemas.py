@@ -35,18 +35,29 @@ class BranchTracks(AppModel):
 
 
 class ProgramInfo(AppModel):
-    """A program and how it is delivered — the mode differs per program."""
+    """A program, how long it runs, and how it is delivered.
+
+    Length and delivery belong to the program rather than to ITI as a whole,
+    because they differ per program: a nine-month track and a summer hackathon
+    share neither a duration nor a delivery mode. Both are optional -- a program
+    can be announced before either is decided.
+    """
 
     name: str = Field(description="Program name, e.g. 'Nine Months Professional Training'.")
+    duration: str | None = Field(
+        default=None,
+        description="How long this program runs, e.g. '9 months'. Optional.",
+    )
     delivery_mode: str | None = Field(
         default=None,
-        description="How this program runs: online, on-site, or blended.",
+        description="How this program runs: online, on-site, or blended. Optional.",
     )
 
     def render(self) -> str:
-        if not self.delivery_mode:
+        details = [detail for detail in (self.duration, self.delivery_mode) if detail]
+        if not details:
             return self.name
-        return f"{self.name} ({self.delivery_mode})"
+        return f"{self.name} ({', '.join(details)})"
 
 
 class ITIInfo(AppModel):
@@ -66,7 +77,6 @@ class ITIInfo(AppModel):
         default_factory=list,
         description="Programs ITI offers, each with its own delivery mode.",
     )
-    duration: str | None = Field(default=None, description="How long the training runs.")
     funding: str | None = Field(default=None, description="Who funds it and what applicants pay.")
     eligibility: str | None = Field(default=None, description="Who may apply.")
 
@@ -96,7 +106,6 @@ FIELD_LABELS: dict[str, str] = { # changeable fields
     "affiliation": "Affiliation",
     "founded": "Founded",
     "programs": "Programs offered",
-    "duration": "Program duration",
     "funding": "Funding and fees",
     "eligibility": "Who may apply",
     "branches": "Branches",

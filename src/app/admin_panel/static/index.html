@@ -14,6 +14,8 @@
   <div class="topbar-inner">
     <h1>ITI <span>Admin Panel</span></h1>
     <div class="topbar-actions">
+      <span id="who" class="who"></span>
+      <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
       <span id="dirty-state" class="dirty-state" role="status" aria-live="polite"></span>
       <button type="submit" form="info-form" id="save" class="btn btn-primary" disabled>Save changes</button>
     </div>
@@ -70,14 +72,10 @@
         <span class="label">Programs offered</span>
         <div class="rows" data-programs></div>
         <button type="button" class="btn btn-quiet" data-add-program>Add program</button>
-        <small class="help">Each program ITI offers, and how that program is delivered.</small>
-        <p class="error" data-error hidden></p>
-      </div>
-
-      <div class="field" data-field="duration" data-widget="text">
-        <label for="f-duration">Program duration</label>
-        <input id="f-duration" type="text">
-        <small class="help">How long the training runs.</small>
+        <small class="help">
+          Each program ITI offers. Duration and delivery mode belong to the
+          program, and both are optional &mdash; a name on its own is enough.
+        </small>
         <p class="error" data-error hidden></p>
       </div>
 
@@ -227,6 +225,8 @@
   <div class="row">
     <input type="text" class="row-main" data-program-name placeholder="Program name"
            aria-label="Program name">
+    <input type="text" class="row-duration" data-program-duration
+           placeholder="Duration (optional)" aria-label="Duration">
     <select data-program-mode aria-label="Delivery mode"></select>
     <button type="button" class="btn btn-danger-quiet" data-remove-program>Remove</button>
   </div>

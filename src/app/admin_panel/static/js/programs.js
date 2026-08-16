@@ -14,10 +14,11 @@ export function programsField(fieldEl, name) {
   const addButton = fieldEl.querySelector("[data-add-program]");
   const template = document.getElementById("tpl-program");
 
-  function addRow({ name: programName = "", delivery_mode = null } = {}) {
+  function addRow({ name: programName = "", duration = null, delivery_mode = null } = {}) {
     const row = template.content.firstElementChild.cloneNode(true);
 
     row.querySelector("[data-program-name]").value = programName;
+    row.querySelector("[data-program-duration]").value = duration ?? "";
 
     fillSelect(row.querySelector("[data-program-mode]"), [{ group: "", options: DELIVERY_MODES }], {
       placeholder: "Delivery mode",
@@ -40,6 +41,9 @@ export function programsField(fieldEl, name) {
   function readRow(row) {
     return {
       name: row.querySelector("[data-program-name]").value.trim(),
+      // Both optional: blank means "not decided", which the API stores as null
+      // rather than as an empty string.
+      duration: row.querySelector("[data-program-duration]").value.trim() || null,
       delivery_mode: row.querySelector("[data-program-mode]").value || null,
     };
   }
@@ -56,14 +60,15 @@ export function programsField(fieldEl, name) {
     ...errorSlot(fieldEl),
 
     /**
-     * A row with neither a name nor a mode is someone who clicked "Add program"
-     * and thought better of it, so it is dropped. A row with a mode but no name
-     * is kept for validate() to complain about rather than silently discarded.
+     * An entirely blank row is someone who clicked "Add program" and thought
+     * better of it, so it is dropped. A row with a duration or a mode but no
+     * name is kept, so validate() can complain rather than silently throwing
+     * away what they typed.
      */
     read() {
       return rows()
         .map(readRow)
-        .filter((program) => program.name || program.delivery_mode);
+        .filter((program) => program.name || program.duration || program.delivery_mode);
     },
 
     write(programs) {
@@ -72,7 +77,9 @@ export function programsField(fieldEl, name) {
     },
 
     validate() {
-      const unnamed = rows().map(readRow).some((program) => !program.name && program.delivery_mode);
+      const unnamed = rows()
+        .map(readRow)
+        .some((program) => !program.name && (program.duration || program.delivery_mode));
       return unnamed ? "Every program needs a name before it can be saved." : null;
     },
 
