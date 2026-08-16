@@ -6,7 +6,7 @@ import os
 import tempfile
 
 import yaml
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 
 from app.admin_panel.schemas import ITIInfo, render_info
 from app.agent.prompts.system import PROMPT_YAML_PATH
@@ -153,7 +153,7 @@ async def preview_info() -> dict:
 
 
 @router.post("/info", response_model=None)
-async def update_info(payload: ITIInfo) -> dict:
+async def update_info(payload: ITIInfo, request: Request) -> dict:
     """
     Updates only the fields present in the request body.
 
@@ -165,8 +165,18 @@ async def update_info(payload: ITIInfo) -> dict:
     if not provided:
         raise HTTPException(status_code=422, detail="No fields supplied.")
 
-    merged = _current_info().model_copy(update=provided)
+    # Re-validated rather than just copied: model_copy assigns whatever it is
+    # handed without running it through the schema, so nested programs and
+    # branch_tracks would stay raw dicts and render as "{'name': ...}" instead
+    # of as text. Rebuilding gives real ProgramInfo and BranchTracks objects,
+    # which is what render_info knows how to print.
+    merged = ITIInfo.model_validate({**_current_info().model_dump(), **provided})
     _write_config(merged)
 
-    logger.info("ITI info updated: %s", ", ".join(provided))
+    # Named, not anonymous: knowing who changed what the assistant tells the
+    # public is the reason admins have their own accounts.
+    admin = getattr(request.state, "admin", None)
+    editor = admin["email"] if admin else "unknown"
+    logger.info("ITI info updated by %s: %s", editor, ", ".join(provided))
+
     return {**_saved_response(merged), "updated": list(provided)}
