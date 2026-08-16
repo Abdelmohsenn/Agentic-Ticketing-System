@@ -18,7 +18,8 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from app.admin_panel import jobs, kb_writer, track_documents
+from app.admin_panel import jobs, kb_writer, security, track_documents
+from app.core.config import get_settings
 from app.rag.ingestion.pdf import EmptyPdfError
 from app.rag.ingestion.track_extractor import ExtractionError
 from app.rag.ingestion.track_schema import TrackDocument
@@ -46,6 +47,10 @@ EXTRACTED = TrackDocument.model_validate(
 
 @pytest.fixture
 def client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    monkeypatch.setenv("ADMIN_SESSION_SECRET", "test-only-not-a-real-secret")
+    get_settings.cache_clear()
+    monkeypatch.setattr(security, "session_secret", lambda settings=None: "test-only-secret")
+
     kb_path = tmp_path / "Tracks.json"
     shutil.copy(REAL_KB, kb_path)
 
