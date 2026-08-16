@@ -1,12 +1,18 @@
+import asyncio
 import email
 import imaplib
+import logging
 import smtplib
-import time
 from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import parseaddr
 
 from app.core.config import get_settings
+
+logger = logging.getLogger(__name__)
+
+ERROR_REPLY = "Sorry, something went wrong on our end. Please try again shortly."
 
 
 class EmailService:
@@ -38,23 +44,41 @@ class EmailService:
     # ------------------------------------------------------------------
     # SENDING (SMTP)
     # ------------------------------------------------------------------
-    def generate_mail_response(self, subject: str, body: str) -> tuple[str, str]:
-        """
-        Generate a response to email.
-        """
-        response_subject = f"Re: {subject}"
-        response_body = "Thank you for your email. We will get back to you soon."
-        return response_subject, response_body
+    @staticmethod
+    def reply_subject(subject: str) -> str:
+        """"Re: X" — but never "Re: Re: X" once a thread gets going."""
+        subject = (subject or "").strip()
+        if not subject:
+            return "Re: (no subject)"
+        if subject.lower().startswith("re:"):
+            return subject
+        return f"Re: {subject}"
 
-    def send_email(self, receiver_email: str, subject: str, body: str) -> bool:
+    def send_email(
+        self,
+        receiver_email: str,
+        subject: str,
+        body: str,
+        *,
+        in_reply_to: str | None = None,
+        references: str | None = None,
+    ) -> bool:
         """
         Send a plain text email.
         Returns True on success, False on failure.
+
+        in_reply_to/references carry the incoming Message-ID so the reply is
+        threaded under the original by the recipient's mail client, rather
+        than showing up as an unrelated message.
         """
         msg = MIMEMultipart()
         msg["From"] = f"ITI Ticketing System - No Reply <{self.sender_email}>"
         msg["To"] = receiver_email
         msg["Subject"] = subject
+        if in_reply_to:
+            msg["In-Reply-To"] = in_reply_to
+        if references:
+            msg["References"] = references
         msg.attach(MIMEText(body, "plain"))
 
         try:
@@ -136,12 +160,21 @@ class EmailService:
                 raw_email = msg_data[0][1]
                 msg = email.message_from_bytes(raw_email)
 
+                from_header = self._decode_mime_words(msg.get("From"))
+
                 results.append(
                     {
                         "id": eid.decode(),
-                        "from": self._decode_mime_words(msg.get("From")),
+                        "from": from_header,
+                        # The bare address, without the display name. Display
+                        # names change between clients; the address is what
+                        # stays stable enough to key a session on.
+                        "from_address": parseaddr(from_header)[1].lower(),
                         "subject": self._decode_mime_words(msg.get("Subject")),
                         "body": self._get_email_body(msg).strip(),
+                        "message_id": (msg.get("Message-ID") or "").strip(),
+                        "in_reply_to": (msg.get("In-Reply-To") or "").strip(),
+                        "references": (msg.get("References") or "").strip(),
                     }
                 )
                 # Mark seen so the next poll does not pick it up again.
@@ -155,27 +188,109 @@ class EmailService:
 
         return results
 
-    def listen_for_new_emails(self, on_new_email=None):
-        """
-        Continuously poll the inbox for new unseen emails.
+    # ------------------------------------------------------------------
+    # SESSIONS
+    # ------------------------------------------------------------------
 
-        on_new_email: optional callback function called with each new
-        email dict ({"id", "from", "subject", "body"}). If not provided,
-        emails are just printed to console.
+    @staticmethod
+    def session_id_for(mail_item: dict) -> str:
+        """Which conversation an incoming mail belongs to.
+
+        A reply carries the thread's earlier Message-IDs in References (or at
+        minimum In-Reply-To), so the first of those identifies the thread root
+        and stays constant for every message in that thread. Keying on it means
+        a reply continues the conversation while a fresh email starts a new
+        one, which is what a sender sees in their own client.
+
+        A first message has neither header, so its own Message-ID becomes the
+        root that its replies will point back at. Falling back to the sender's
+        address covers mail with no usable Message-ID at all -- rare, but it
+        must not collapse every such sender into one shared session.
+        """
+        references = mail_item.get("references", "")
+        if references:
+            return f"mail:{references.split()[0]}"
+
+        in_reply_to = mail_item.get("in_reply_to", "")
+        if in_reply_to:
+            return f"mail:{in_reply_to.split()[0]}"
+
+        message_id = mail_item.get("message_id", "")
+        if message_id:
+            return f"mail:{message_id}"
+
+        return f"mail-sender:{mail_item.get('from_address') or mail_item.get('from', '')}"
+
+    @staticmethod
+    def _reply_references(mail_item: dict) -> str:
+        """The References header to put on our reply.
+
+        RFC 5322: append the message being replied to onto whatever chain it
+        already carried, so the whole thread stays walkable.
+        """
+        existing = mail_item.get("references", "")
+        message_id = mail_item.get("message_id", "")
+        parts = [p for p in (existing, message_id) if p]
+        return " ".join(parts)
+
+    async def reply_to(self, mail_item: dict, assistant) -> bool:
+        """Answer one email with the assistant and send the reply.
+
+        Returns True if a reply was sent. An assistant failure still sends
+        something back -- the mail is already marked seen, so a silent return
+        would drop the sender's question entirely.
+        """
+        session_id = self.session_id_for(mail_item)
+        recipient = mail_item.get("from_address") or mail_item.get("from", "")
+        if not recipient:
+            logger.warning("Skipping mail %s: no usable sender address", mail_item.get("id"))
+            return False
+
+        question = mail_item.get("body", "").strip()
+        if not question:
+            # Nothing to answer -- an empty body would just make the agent
+            # guess at what was asked.
+            logger.info("Skipping mail %s from %s: empty body", mail_item.get("id"), recipient)
+            return False
+
+        logger.info("Answering mail %s from %s (session %s)", mail_item.get("id"), recipient, session_id)
+
+        try:
+            answer = await assistant.answer(question, session_id=session_id)
+        except Exception:
+            logger.exception("Assistant failed for session %s", session_id)
+            answer = ERROR_REPLY
+
+        # smtplib blocks; keep it off the event loop.
+        return await asyncio.to_thread(
+            self.send_email,
+            recipient,
+            self.reply_subject(mail_item.get("subject", "")),
+            answer,
+            in_reply_to=mail_item.get("message_id") or None,
+            references=self._reply_references(mail_item) or None,
+        )
+
+    async def listen_for_new_emails(self, assistant, on_new_email=None):
+        """
+        Continuously poll the inbox for new unseen emails and answer each
+        one with the assistant.
         """
         print(
             f"Listening for new emails on {self.sender_email} "
             f"every {self.check_interval_seconds}s..."
         )
         while True:
-            # Only the emails from this poll — never re-process old ones.
-            new_emails = self.fetch_unseen_emails()
+            # imaplib blocks too, so the poll itself also goes to a thread.
+            new_emails = await asyncio.to_thread(self.fetch_unseen_emails)
+
             for mail_item in new_emails:
                 if on_new_email:
                     on_new_email(mail_item)
-                response_subject, response_body = self.generate_mail_response(
-                    mail_item["subject"], mail_item["body"]
-                )
-                self.send_email(mail_item["from"], response_subject, response_body)
+                try:
+                    await self.reply_to(mail_item, assistant)
+                except Exception:
+                    # One bad message must not end the poll loop.
+                    logger.exception("Failed handling mail %s", mail_item.get("id"))
 
-            time.sleep(self.check_interval_seconds)
+            await asyncio.sleep(self.check_interval_seconds)
