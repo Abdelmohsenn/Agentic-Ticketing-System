@@ -117,6 +117,15 @@ class Settings(BaseSettings):
     fb_verify_token: str | None = None
     fb_app_secret: str | None = None
 
+    # Signs the admin panel's session cookies. Optional here so the chat app,
+    # main.py and the tests keep starting without it; the panel itself refuses
+    # to serve a page until it is set, and says so. A default would be worse
+    # than none: every copy of this repo would know the signing key, and anyone
+    # could mint a session cookie for any admin.
+    #
+    # Generate one with:  python -c "import secrets; print(secrets.token_urlsafe(32))"
+    admin_session_secret: str | None = None
+
     # Ragas evaluation, used by scripts/evaluate_rag.py and nothing else. The
     # judge model is kept apart from llm_provider so a score always comes from
     # the same model, whatever the app is pointed at. Ollama Cloud is hosted
