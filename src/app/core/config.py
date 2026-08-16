@@ -87,12 +87,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
-    # Cheaper models for the small jobs: the yes/no retrieval gate, rewriting a
-    # follow-up into a search query, and normalising ticket fields. Each falls
-    # back to llm_model, which costs a lot more on every message.
-    rag_gate_model_name: str | None = None
-    query_rewrite_model_name: str | None = None
-    extractor_model_name: str | None = None
+    # Per-job models. Each falls back to llm_model when unset.
+    rag_gate_model_name: str | None = None  # yes/no: does this message need retrieval
+    query_rewrite_model_name: str | None = None  # follow-up -> standalone search query
+    extractor_model_name: str | None = None  # ticket field text -> enum member
+    track_extract_model_name: str | None = None  # uploaded doc -> track sections
 
     # Mail. send_otp_email() raises MailNotConfiguredError without credentials.
     # sender_password must be a Gmail App Password, not the account password.
