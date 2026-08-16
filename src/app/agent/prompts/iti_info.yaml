@@ -1,0 +1,68 @@
+# Facts about ITI that staff can change without editing the system prompt.
+# Rendered into system_prompt as a numbered "Information about ITI" list.
+# Managed by the /admin/info endpoints; hand edits are fine too.
+iti_info:
+  about: ITI trains Egyptian youth for careers in information and communications technology.
+  affiliation: An affiliate of Egypt's Ministry of Communications and Information Technology (MCIT).
+  founded: '1993'
+  programs:
+  - name: 9-Month
+    duration: 9 Months
+    delivery_mode: Blended
+  - name: Intensive Program
+    duration: 4-6 Months
+    delivery_mode: Blended
+  funding: Fully funded by MCIT — accepted applicants pay no tuition fees.
+  eligibility: The Information Technology Institute (ITI) professional training programs are generally open to Egyptian university graduates who hold a bachelor's degree from accredited faculties—primarily matching specific tracks like Engineering, Computers and Information, or Science—within a set number of years post-graduation. Applicants must also successfully pass all competitive admission exams, personal interviews, and fulfill military service status requirements
+  branches:
+  - New Capital
+  - Cairo University
+  - Alexandria
+  - Assiut
+  - Aswan
+  - Beni Suef
+  - Fayoum
+  - Ismailia
+  - Mansoura
+  - Menofia
+  - Minya
+  - Qena
+  - Sohag
+  - Tanta
+  - Zagazig
+  - New Valley
+  - Damanhour
+  - Al Arish
+  - Banha
+  - Port Said
+  - Damietta
+  branch_tracks:
+  - branch: Smart Village
+    tracks:
+    - AI and Machine Learning
+    - Data Science
+    - .NET
+    - Cloud Architecture
+    - System Administration
+    - Cyber Security
+  - branch: Assiut
+    tracks:
+    - Java Enterprise
+    - Cross Platform Mobile
+  - branch: New Capital
+    tracks:
+    - AI-Driven Software Testing & Quality Assurance
+    - AI and Machine Learning
+    - Embedded & Edge Architectures
+    - Cloud Architecture
+  - branch: Alexandria
+    tracks:
+    - AI-Driven Software Testing & Quality Assurance
+    - 3D Animation
+    - AI and Machine Learning
+  admission_starts: 15th of July
+  admission_ends: 1st of August
+  program_starts: 3rd of October
+  application_portal: https://iti.gov.eg
+  website: https://iti.gov.eg
+  contact_phone: 01112297982

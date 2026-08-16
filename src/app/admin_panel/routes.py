@@ -9,7 +9,7 @@ import yaml
 from fastapi import APIRouter, HTTPException, Request
 
 from app.admin_panel.schemas import ITIInfo, render_info
-from app.agent.prompts.system import PROMPT_YAML_PATH
+from app.agent.prompts.system import INFO_YAML_PATH
 
 logger = logging.getLogger(__name__)
 
@@ -19,10 +19,12 @@ INFO_KEY = "iti_info"
 
 
 def _read_config() -> dict:
-    if not PROMPT_YAML_PATH.exists():
-        raise HTTPException(status_code=500, detail="System prompt file is missing.")
+    # A missing file is an empty set of facts, not an error: the prompt renders
+    # without them, and the first save creates it.
+    if not INFO_YAML_PATH.exists():
+        return {}
 
-    with open(PROMPT_YAML_PATH, encoding="utf-8") as f:
+    with open(INFO_YAML_PATH, encoding="utf-8") as f:
         return yaml.safe_load(f) or {}
 
 
@@ -46,70 +48,49 @@ def _render_yaml_block(info: ITIInfo) -> str:
     return body
 
 
-def _replace_info_block(original: str, info: ITIInfo) -> str:
-    """
-    Swaps the iti_info block in the raw file text, leaving every other byte
-    untouched — including the system_prompt block scalar.
-    """
-    new_block = _render_yaml_block(info)
-    lines = original.splitlines(keepends=True)
-
-    start = next(
-        (i for i, line in enumerate(lines) if line.startswith(f"{INFO_KEY}:")),
-        None,
-    )
-
-    if start is None:
-        # No key yet: put it at the top so it reads as configuration, ahead of
-        # the prompt body.
-        return new_block + "\n" + original
-
-    # The block runs until the next top-level key — anything indented or blank
-    # still belongs to it.
-    end = start + 1
-    while end < len(lines):
-        line = lines[end]
-        if line.strip() and not line[0].isspace():
-            break
-        end += 1
-
-    # Keep a single blank line before whatever follows.
-    trailing = "\n" if end < len(lines) and lines[end].strip() else ""
-    return "".join(lines[:start]) + new_block + trailing + "".join(lines[end:])
+_INFO_HEADER = """\
+# Facts about ITI that staff can change without editing the system prompt.
+# Rendered into system_prompt as a numbered "Information about ITI" list.
+# Managed by the /admin/info endpoints; hand edits are fine too.
+"""
 
 
 def _write_config(info: ITIInfo) -> None:
     """
-    Rewrites the prompt file atomically.
+    Rewrites the facts file atomically.
 
-    A partial write here would leave the file unparseable and the app unable to
-    start, so the new content lands in a temp file in the same directory and is
-    moved into place with os.replace, which is atomic on POSIX.
+    The whole file is regenerated rather than patched. It holds nothing but
+    these facts now that the prompt body lives elsewhere, so there is no
+    hand-written text to preserve — which is what the old line-by-line block
+    surgery existed to protect.
+
+    A partial write would leave the file unparseable, so the new content lands
+    in a temp file in the same directory and is moved into place with
+    os.replace, which is atomic on POSIX.
     """
-    original = PROMPT_YAML_PATH.read_text(encoding="utf-8")
-    updated = _replace_info_block(original, info)
+    updated = _INFO_HEADER + _render_yaml_block(info)
 
     # Parse before committing: if this raises, the file on disk is untouched.
     try:
         parsed = yaml.safe_load(updated)
     except yaml.YAMLError as exc:
-        logger.exception("Refusing to write malformed system_prompt.yaml")
+        logger.exception("Refusing to write malformed %s", INFO_YAML_PATH.name)
         raise HTTPException(status_code=500, detail="Update produced invalid YAML.") from exc
 
-    if not parsed or not parsed.get("system_prompt"):
+    if parsed is None or INFO_KEY not in parsed:
         raise HTTPException(
             status_code=500,
-            detail="Update would have removed the system prompt; nothing was written.",
+            detail=f"Update would not have contained '{INFO_KEY}'; nothing was written.",
         )
 
-    directory = PROMPT_YAML_PATH.parent
-    fd, temp_path = tempfile.mkstemp(dir=directory, prefix=".system_prompt.", suffix=".tmp")
+    directory = INFO_YAML_PATH.parent
+    fd, temp_path = tempfile.mkstemp(dir=directory, prefix=".iti_info.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(updated)
             f.flush()
             os.fsync(f.fileno())
-        os.replace(temp_path, PROMPT_YAML_PATH)
+        os.replace(temp_path, INFO_YAML_PATH)
     except Exception:
         if os.path.exists(temp_path):
             os.unlink(temp_path)
