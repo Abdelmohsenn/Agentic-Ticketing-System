@@ -224,3 +224,62 @@ async def _process_upload(track_id: int, editor: str) -> None:
         sections_changed=changed,
     )
     logger.info("Track %s replaced by %s; backup %s", track_id, editor, summary["backup"])
+
+# Restoring the newest whole-file backup would be wrong once more than one track
+# has been uploaded: after uploading tracks 1 to 5, the newest backup is the one
+# taken before track 5's write, so restoring it undoes track 5 and leaves
+# track 1 as the bad extraction left it. This takes the backup recorded in the
+# track's own sidecar instead, lifts just that track out of it, and leaves every
+# other track alone.
+#
+# @router.post("/{track_id}/revert")
+# def revert(track_id: int, request: Request) -> dict:
+#     _require_known_track(track_id)
+#
+#     meta = track_documents.read_sidecar(track_id) or {}
+#     backup = meta.get("backup")
+#     if not backup:
+#         raise HTTPException(
+#             status_code=404, detail="This track has no backup to restore from."
+#         )
+#
+#     backup_path = Path(backup)
+#     if not backup_path.exists():
+#         raise HTTPException(status_code=410, detail=f"Backup {backup_path.name} is gone.")
+#
+#     # Only this track's sections come out of the backup. The rest of the file
+#     # in that backup is a snapshot of an older knowledge base and must not be
+#     # written over tracks that have been updated since.
+#     try:
+#         previous = kb_writer.load_kb(backup_path)
+#         _, _, track = kb_writer.find_track(previous, track_id)
+#     except kb_writer.KbError as exc:
+#         raise HTTPException(status_code=500, detail=str(exc)) from exc
+#
+#     sections = {k: v for k, v in track.items() if k != kb_writer.ID_KEY}
+#
+#     # Goes through replace_track like any other write, so the revert is itself
+#     # backed up and can be undone in turn.
+#     try:
+#         summary = kb_writer.replace_track(track_id, sections)
+#     except kb_writer.KbError as exc:
+#         raise HTTPException(status_code=500, detail=str(exc)) from exc
+#
+#     track_documents.write_sidecar(
+#         track_id,
+#         status="reverted",
+#         message=f"Restored from {backup_path.name}",
+#         reverted_at=track_documents.utc_now(),
+#         reverted_by=_admin_email(request),
+#         backup=summary["backup"],
+#     )
+#     logger.info(
+#         "Track %s reverted from %s by %s", track_id, backup_path.name, _admin_email(request)
+#     )
+#
+#     return {
+#         "status": "reverted",
+#         "track_id": track_id,
+#         "restored_from": backup_path.name,
+#         "sections_changed": summary["sections_changed"],
+#     }
