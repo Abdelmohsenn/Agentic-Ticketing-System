@@ -3,6 +3,7 @@
 # Managed by the /admin/info endpoints; hand edits are fine too.
 iti_info:
   about: ITI trains Egyptian youth for careers in information and communications technology.
+  mission: The mission of Egypt's Information Technology Institute (ITI) is to develop information and communication technology (ICT) human capacities, support Egyptian youth to improve their career opportunities, and prepare them for highly in-demand local and global technology jobs
   affiliation: An affiliate of Egypt's Ministry of Communications and Information Technology (MCIT).
   founded: '1993'
   programs:
@@ -45,6 +46,7 @@ iti_info:
     - Cloud Architecture
     - System Administration
     - Cyber Security
+    - Java Enterprise
   - branch: Assiut
     tracks:
     - Java Enterprise
@@ -52,7 +54,6 @@ iti_info:
   - branch: New Capital
     tracks:
     - AI-Driven Software Testing & Quality Assurance
-    - AI and Machine Learning
     - Embedded & Edge Architectures
     - Cloud Architecture
   - branch: Alexandria
@@ -65,4 +66,8 @@ iti_info:
   program_starts: 3rd of October
   application_portal: https://iti.gov.eg
   website: https://iti.gov.eg
+  contact_email: iti@example.com
   contact_phone: 01112297982
+  social_links:
+  - https://www.facebook.com/ITI.eg/
+  - https://www.instagram.com/iti.channel/
