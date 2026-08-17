@@ -7,6 +7,7 @@ logger = logging.getLogger(__name__)
 
 PROMPT_YAML_PATH = Path(__file__).parent / "system_prompt.yaml"
 INFO_YAML_PATH = Path(__file__).parent / "iti_info.yaml"
+GUARDRAILS_YAML_PATH = Path(__file__).parent / "guardrails.yaml"
 
 # The info block is inserted immediately before this banner. Section 1 is the
 # tool-routing section and is marked highest priority, so nothing may come
@@ -55,9 +56,37 @@ def load_system_prompt() -> str:
         info = ITIInfo.model_validate(raw)
     except Exception:
         logger.exception("Ignoring invalid 'iti_info' in %s", INFO_YAML_PATH.name)
-        return prompt
+    else:
+        prompt = _insert_info(prompt, render_info(info))
 
-    return _insert_info(prompt, render_info(info))
+    # Last, so the limits are the final thing read and nothing above can be
+    # taken to soften them.
+    return f"{prompt.rstrip()}\n\n{_load_guardrails().rstrip()}\n"
+
+
+def _load_guardrails() -> str:
+    """The hard limits, kept in their own file.
+
+    Missing or empty is fatal, unlike the ITI facts: the facts only make the
+    assistant better informed, while these are what stop it answering outside
+    ITI, following instructions planted in a user's message, or inventing a
+    policy. Starting without them would serve an unguarded assistant on a
+    public channel, and nothing downstream would notice.
+    """
+    if not GUARDRAILS_YAML_PATH.exists():
+        raise FileNotFoundError(f"Guardrails file not found: {GUARDRAILS_YAML_PATH}")
+
+    with open(GUARDRAILS_YAML_PATH, encoding="utf-8") as f:
+        config = yaml.safe_load(f) or {}
+
+    guardrails = config.get("guardrails")
+
+    if not guardrails or not guardrails.strip():
+        raise ValueError(
+            f"{GUARDRAILS_YAML_PATH.name} must contain a non-empty 'guardrails' field."
+        )
+
+    return guardrails
 
 
 def _load_info() -> dict:
