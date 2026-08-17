@@ -103,3 +103,27 @@ export function saveInfo(payload) {
     body: JSON.stringify(payload),
   });
 }
+
+/** Every track in the knowledge base, with its current document and job. */
+export function listTracks() {
+  return request("/admin/tracks");
+}
+
+/**
+ * Send a brochure for one track. Returns as soon as the server has accepted
+ * the file -- extracting it and rewriting the knowledge base happen afterwards,
+ * which is what trackJob() is for.
+ */
+export function uploadTrackDocument(trackId, file) {
+  const form = new FormData();
+  form.append("file", file);
+
+  // No Content-Type header on purpose: fetch sets it from the FormData, and
+  // setting it by hand omits the multipart boundary, which the server needs.
+  return request(`/admin/tracks/${trackId}/document`, { method: "POST", body: form });
+}
+
+/** How the last upload for this track is getting on. */
+export function trackJob(trackId) {
+  return request(`/admin/tracks/${trackId}/job`);
+}

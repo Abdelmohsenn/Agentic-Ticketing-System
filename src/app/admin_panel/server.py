@@ -79,6 +79,15 @@ def login_page() -> FileResponse:
     return FileResponse(_STATIC_DIR / "login.html", headers={"Cache-Control": "no-cache"})
 
 
+@app.get("/documents", include_in_schema=False)
+def documents_page() -> FileResponse:
+    """The track-documents page, named to match the link in the topbar.
+
+    Not on PUBLIC_PATHS, so the gate covers it like every other page.
+    """
+    return FileResponse(_STATIC_DIR / "documents.html", headers={"Cache-Control": "no-cache"})
+
+
 # Order matters, and it reads backwards: the middleware added last runs first.
 # The gate reads request.session, so SessionMiddleware has to have run by then,
 # which means it must be added after the gate.
