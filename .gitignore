@@ -67,3 +67,6 @@ src/app/repositories/CLAUDE.md
 
 .streamlit
 src/app/agent/ITI_SBG.py
+
+data/uploaded_track_documents/
+data/kb_backups/
