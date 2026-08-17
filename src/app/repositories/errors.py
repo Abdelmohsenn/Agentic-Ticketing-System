@@ -32,12 +32,22 @@ class TicketNotFoundError(NotFoundError):
         super().__init__(f"no ticket with ticket_id {ticket_id!r}")
 
 
+class AdminUserNotFoundError(NotFoundError):
+    def __init__(self, email: str) -> None:
+        self.email = email
+        super().__init__(f"no admin user with email {email!r}")
+
+
 class DuplicateError(RepositoryError):
     """A uniqueness constraint rejected the write."""
 
 
 class DuplicateUserError(DuplicateError):
     """national_id or mobile_no already belongs to another user."""
+
+
+class DuplicateAdminUserError(DuplicateError):
+    """email already belongs to another admin user."""
 
 
 # Postgres SQLSTATE codes, used to tell one IntegrityError from another.

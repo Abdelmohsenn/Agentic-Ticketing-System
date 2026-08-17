@@ -36,7 +36,7 @@ jobs:
         run: pip install uv
 
       - name: Sync dependencies
-        run: uv sync --all-groups
+        run: uv sync --group dev
 
       - name: Create .env from the template
         run: cp .env.example .env

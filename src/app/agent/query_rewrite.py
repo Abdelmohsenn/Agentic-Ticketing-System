@@ -31,12 +31,14 @@ def _get_rewrite_llm():
 
 def rewrite_query(question: str, history: list[tuple[str, str]]) -> str:
     """
-    Returns a standalone version of `question`, or the original unchanged."""
-    if not history or not question.strip():
+    Returns a standalone version of `question`, or the original unchanged.
+    Runs on the first message too, not only on follow-ups.
+    """
+    if not question.strip():
         return question
 
     prompt = QUERY_REWRITE_PROMPT.format(
-        history=_format_history(history),
+        history=_format_history(history) if history else "(no earlier messages)",
         question=question.strip(),
     )
 

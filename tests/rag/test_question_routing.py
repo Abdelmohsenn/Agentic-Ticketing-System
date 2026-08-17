@@ -7,8 +7,9 @@ hundredths of each other), but it is plain substring matching, and substring
 matching misfires in ways that are invisible at runtime: a wrong filter returns
 confidently wrong chunks rather than an error.
 
-These tests probe the misfires. Ones that document a defect assert the current
-behaviour so the suite stays green while the problem stays visible.
+One test still documents a live defect (SECTION_KEYWORDS is English-only, so
+section routing is a no-op for Arabic) and asserts the current behaviour so
+the suite stays green while the problem stays visible.
 """
 
 from __future__ import annotations
@@ -52,7 +53,7 @@ async def seed_tracks(session: AsyncSession, document: Document, tracks: list[st
 @pytest.mark.parametrize(
     ("question", "expected"),
     [
-        ("What is the curriculum?", "Program Content"),
+        ("What is the curriculum?", "Program Total Courses and Content"),
         ("Which employers hire graduates?", "Where Graduates Work"),
         ("What is the eligibility?", "Who May Apply"),
         ("What is the duration?", "Program Details"),
@@ -67,7 +68,7 @@ def test_recognised_phrasings_route_to_their_section(question: str, expected: st
 
 def test_matching_is_case_insensitive() -> None:
     assert detect_section_filter("OVERVIEW of the track") == "Track Overview"
-    assert detect_section_filter("CURRICULUM") == "Program Content"
+    assert detect_section_filter("CURRICULUM") == "Program Total Courses and Content"
 
 
 def test_unrelated_question_selects_no_section() -> None:
@@ -87,29 +88,6 @@ def test_arabic_questions_never_match_a_section(question: str) -> None:
     most of the expected traffic. The feature silently does nothing for the
     primary language rather than failing visibly."""
     assert detect_section_filter(question) is None
-
-
-def test_the_word_example_is_misread_as_an_exam_question() -> None:
-    """DEFECT: "exam" is matched as a bare substring, so any question
-    containing "example" is routed to Selection Process and retrieval is
-    scoped to interview/admission chunks. The user gets a confident answer
-    from entirely the wrong section."""
-    assert detect_section_filter("Can you give an example?") == "Selection Process"
-
-
-def test_first_key_in_the_table_wins_when_two_sections_match() -> None:
-    """DEFECT: resolution is dict-insertion order, not specificity. "How long
-    is the interview?" contains both "how long" (Program Details) and
-    "interview" (Selection Process); Selection Process is declared earlier so
-    it wins, though the question is about duration."""
-    question = "How long is the interview?"
-
-    assert "how long" in question.lower()
-    assert "interview" in question.lower()
-    assert list(SECTION_KEYWORDS).index("Selection Process") < list(SECTION_KEYWORDS).index(
-        "Program Details"
-    )
-    assert detect_section_filter(question) == "Selection Process"
 
 
 def test_every_section_name_is_reachable() -> None:
@@ -175,20 +153,6 @@ async def test_empty_knowledge_base_selects_no_filter(session: AsyncSession) -> 
     retriever = PgVectorRetriever(session)
 
     assert await detect_track_filter(retriever, "Backend track") is None
-
-
-async def test_a_short_track_name_matches_inside_unrelated_words(
-    session: AsyncSession, document: Document
-) -> None:
-    """DEFECT: the check is `track.lower() in question.lower()` with no word
-    boundary. A track named "AI" matches "email", "available", "said" — so an
-    unrelated question gets scoped to the AI track and every other track is
-    excluded from retrieval. The shorter the track name, the worse it gets."""
-    await seed_tracks(session, document, ["AI", "Backend"])
-    retriever = PgVectorRetriever(session)
-
-    assert await detect_track_filter(retriever, "what is your email?") == {"track": "AI"}
-    assert await detect_track_filter(retriever, "is it available?") == {"track": "AI"}
 
 
 async def test_chunks_without_a_track_key_are_ignored(

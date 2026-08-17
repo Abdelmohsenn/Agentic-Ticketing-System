@@ -1,8 +1,33 @@
+import logging
 from pathlib import Path
 
 import yaml
 
+logger = logging.getLogger(__name__)
+
 PROMPT_YAML_PATH = Path(__file__).parent / "system_prompt.yaml"
+INFO_YAML_PATH = Path(__file__).parent / "iti_info.yaml"
+
+# The info block is inserted immediately before this banner. Section 1 is the
+# tool-routing section and is marked highest priority, so nothing may come
+# between it and the rules it introduces.
+#
+# No leading indentation: the prompt body is indented inside the YAML block
+# scalar, but yaml.safe_load strips that before we ever see it.
+_SECTION_1_MARKER = "=" * 66 + "\nSECTION 1"
+
+def _insert_info(prompt: str, block: str) -> str:
+    """
+    Places the info block after the preamble, before SECTION 1.
+    """
+    if not block.strip():
+        return prompt
+
+    marker_at = prompt.find(_SECTION_1_MARKER)
+    if marker_at == -1:
+        return f"{prompt.rstrip()}\n\n{block}\n"
+
+    return f"{prompt[:marker_at]}{block}\n\n{prompt[marker_at:]}"
 
 
 def load_system_prompt() -> str:
@@ -17,7 +42,32 @@ def load_system_prompt() -> str:
     if not prompt:
         raise ValueError("system_prompt.yaml must contain a 'system_prompt' field.")
 
-    return prompt
+    # The prompt stays valid with the facts absent, empty, or unreadable: they
+    # are rendered into it, not required by it. A missing file is the normal
+    # state of a fresh checkout, so it is not an error.
+    from app.admin_panel.schemas import ITIInfo, render_info
 
+    raw = _load_info()
+    if not isinstance(raw, dict):
+        raise ValueError(f"{INFO_YAML_PATH.name} 'iti_info' must be a mapping of fields.")
+
+    try:
+        info = ITIInfo.model_validate(raw)
+    except Exception:
+        logger.exception("Ignoring invalid 'iti_info' in %s", INFO_YAML_PATH.name)
+        return prompt
+
+    return _insert_info(prompt, render_info(info))
+
+
+def _load_info() -> dict:
+    """The ITI facts, from their own file."""
+    if not INFO_YAML_PATH.exists():
+        return {}
+
+    with open(INFO_YAML_PATH, encoding="utf-8") as f:
+        config = yaml.safe_load(f) or {}
+
+    return config.get("iti_info") or {}
 
 SYSTEM_PROMPT = load_system_prompt()

@@ -1,0 +1,737 @@
+[
+  {
+    "id": "kb-kb-0001",
+    "question": "ما هو برنامج التدريب الاحترافي (9 أشهر)؟",
+    "reference": "برنامج التدريب الاحترافي (9 أشهر) هو أحد البرامج التدريبية التي يقدمها معهد تكنولوجيا المعلومات (ITI) بهدف إعداد كوادر مؤهلة لسوق العمل في مجالات تكنولوجيا المعلومات والاتصالات، من خلال تدريب عملي مكثف يعتمد على أحدث التقنيات ومتطلبات الصناعة.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-AI-Driven Software Testing & Validation-AI-Driven Software Testing & Quality Assurance-Track Overview",
+    "question": "What is the AI-Driven Software Testing & Quality Assurance track about?",
+    "reference": "The Software Testing & Quality Assurance track builds quality engineers and SDETs for modern, AI-driven testing. Trainees master the full testing lifecycle — test design, automation, defect management — across functional, mobile, performance, security, API, and database testing, with programming (Java, JavaScript, .NET) for automation and ISTQB certifications (Foundation, Agile, Performance, Mobile, GenAI, AI). They also apply Generative AI to testing. Graduates work as SDETs, quality, performance, mobile, security, GenAI-testing, and API testing engineers.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0002",
+    "question": "لماذا يختار المتقدمون ITI؟",
+    "reference": "منحة تدريبية ممولة بالكامل، تدريب عملي يعتمد على أحدث التقنيات، مدربون وخبراء من الصناعة، مشروعات تطبيقية تحاكي بيئة العمل، أنشطة لتنمية المهارات الشخصية والمهنية، فرص للتواصل مع الشركات وسوق العمل، ونسب توظيف مرتفعة لخريجي المعهد.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Cognitive Computing and Artificial Intelligence-AI and Machine Learning-Track Overview",
+    "question": "What is the AI and Machine Learning track about?",
+    "reference": "ITI's AI & Machine Learning Track develops highly qualified AI engineers through comprehensive, industry-aligned training. Program graduates demonstrate proven competencies in machine learning, deep learning, computer vision, natural language processing, and generative AI — supported by practical experience in MLOps, big data technologies, and cloud infrastructure. Organizations partnering with ITI gain access to a pipeline of well-prepared professionals capable of delivering impactful AI solutions from the outset.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0003",
+    "question": "هل المنحة مجانية؟",
+    "reference": "نعم، البرنامج عبارة عن منحة تدريبية ممولة بالكامل من وزارة الاتصالات وتكنولوجيا المعلومات، ولا يتحمل المقبولون أي رسوم دراسية.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Architecture Design and Visualization-Track Overview",
+    "question": "What is the Architecture Design and Visualization track about?",
+    "reference": "A complete architectural journey. This track starts with the fundamentals of residential, public, and landscape/urban design, moves through the industry's most powerful 2D and 3D visualization tools, the track also covers sustainability and LEED standards, execution fundamentals, materials, and quantity surveying (QS). Graduates leave with end-to-end experience across the entire architecture pipeline — from the first sketch to project delivery.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0004",
+    "question": "ما مدة الدراسة؟",
+    "reference": "مدة البرنامج تسعة أشهر تدريبية متصلة، تتضمن الدراسة العملية والمشروعات التطبيقية والأنشطة المرتبطة بالتأهيل لسوق العمل.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-AEC Informatics-Track Overview",
+    "question": "What is the AEC Informatics track about?",
+    "reference": "ITI – Architecture, Engineering, and Construction Informatics (AECI) Specialization - is a product-based program that will empower you to learn how to utilize state-of-the-art information and communication technology tools to develop solutions that tackle real-world problems as they arise in the Architecture, Engineering and Construction (AEC) industry.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0005",
+    "question": "هل يشترط التفرغ؟",
+    "reference": "نعم، يتطلب البرنامج التفرغ الكامل طوال فترة الدراسة، نظرًا لطبيعة البرنامج المكثفة.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Management-Track Overview",
+    "question": "What is the Data Management track about?",
+    "reference": "The Data Management Track is a comprehensive program designed to develop highly skilled data professionals capable of transforming data into strategic business value. Combining Data Engineering, Business Intelligence, Data Warehousing, Big Data, SQL, Data Integration, and Data Governance, the track builds a strong foundation across the technical and business dimensions of modern data ecosystems. Through hands-on experience with industry-leading technologies and best practices, trainees gain the skills needed to design, build, and manage end-to-end data solutions preparing them for impactful careers.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0006",
+    "question": "هل يتم التدريب أونلاين أم بالحضور؟",
+    "reference": "جزء اونلاين وجزء اوفلاين، ويتم تحديد نظام الدراسة وفقًا لما يعلنه المعهد، وقد يختلف بين الدفعات أو بعض الأنشطة، لذلك يُرجى الالتزام بالتعليمات المعلنة للدفعة الحالية.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Science-Track Overview",
+    "question": "What is the Data Science track about?",
+    "reference": "The Data Science track develops graduates into industry-ready data professionals capable of extracting insights, building intelligent systems, and deploying AI solutions at scale. Across more than 1,455 hours of comprehensive training, participants acquire hands-on expertise in machine learning, deep learning, big data, cloud technologies, MLOps, and Generative AI, supported by a strong foundation in programming, mathematics, statistics and business analytics. The track prepares graduates for high-demand careers in data science, AI engineering, machine learning, analytics and business intelligence across Egypt's banking, telecommunications, healthcare, retail and technology sectors.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0007",
+    "question": "متى يبدأ التقديم؟",
+    "reference": "يتم فتح باب التقديم خلال النصف الثاني من شهر يوليو من كل عام، ويُعلن الموعد الرسمي من خلال الموقع الإلكتروني وصفحات التواصل الاجتماعي الخاصة بالمعهد.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-ERP Consulting-Track Overview",
+    "question": "What is the ERP Consulting track about?",
+    "reference": "The SAP ERP Consulting track develops graduates into enterprise solutions specialists capable of integrating, configuring, and optimizing business processes at a professional level. Across the intensive 9-month program, participants gain hands-on expertise in Financial Accounting, Material Management, Sales & Distribution, Cost Controlling, and ABAP development — preparing them for high-demand roles with leading regional and global organizations. The track also introduces AI, SAP Joule, and Generative AI, enabling participants to automate tasks, enhance decision-making, and excel in the evolving world of intelligent ERP consulting.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0008",
+    "question": "كيف يمكنني التقديم؟",
+    "reference": "يتم التقديم إلكترونيًا فقط من خلال بوابة التقديم الخاصة بالمعهد، وذلك عبر: إنشاء حساب جديد، إدخال البيانات الشخصية، رفع المستندات المطلوبة، اختيار فرع أداء الاختبارات، اختيار الرغبات المتاحة، ثم متابعة الحساب لمعرفة مواعيد الاختبارات والمقابلات.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Geospatial Technologies (GIS)-Track Overview",
+    "question": "What is the Geospatial Technologies (GIS) track about?",
+    "reference": "The Geospatial Technologies (GIS) Track is a 9-month professional diploma designed to prepare trainees for careers in GIS, geospatial software development, and spatial data analysis. The program combines computer science fundamentals with advanced geospatial technologies, covering GIS, remote sensing, spatial databases, Python, web application development, cloud technologies, and GeoAI. Through extensive hands-on training and real-world projects, trainees gain the technical and professional skills needed to design, develop, deploy, and manage modern geospatial solutions that meet industry demands.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0009",
+    "question": "هل يمكن التقديم ورقيًا؟",
+    "reference": "لا، يتم التقديم إلكترونيًا فقط، ولا يقبل تقديم أي طلبات ورقية.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Architecture Design and Visualization-Track Overview",
+    "question": "What is the Architecture Design and Visualization track about?",
+    "reference": "This track starts with the fundamentals of residential, public, and landscape/urban design, moves through the industry's most powerful 2D and 3D visualization tools, the track also covers sustainability and LEED standards, execution fundamentals, materials, and quantity surveying (QS). Graduates leave with end-to-end experience across the entire architecture pipeline - from the first sketch to project delivery.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0010",
+    "question": "هل يمكن التقديم أكثر من مرة؟",
+    "reference": "إذا سبق للمتقدم الالتحاق ببرنامج التدريب الاحترافي لمدة 9 أشهر واجتازه، فلا يمكنه التقديم على برنامج الـ 9 أشهر مرة أخرى. ومع ذلك، يمكنه التقديم على برامج تدريبية أخرى يقدمها معهد تكنولوجيا المعلومات، مثل برنامج التدريب المكثف (4 أشهر)، وذلك في حال استيفائه لشروط التقديم الخاصة بالبرنامج.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Furniture Design and Visualization-Track Overview",
+    "question": "What is the Furniture Design and Visualization track about?",
+    "reference": "It's a complete journey that takes the participant step by step from initial idea to market-ready product. Throughout the program, participants get a full immersion into a product's entire lifecycle starting with research and exploration, moving through design and development, and ending with manufacturing and market readiness - all in direct collaboration with industry partners who represent the real market.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0011",
+    "question": "من يحق له التقديم؟",
+    "reference": "يحق لخريجي الجامعات المصرية أو ما يعادلها التقديم، بشرط استيفاء جميع شروط الإعلان الخاص بالدفعة الحالية، مثل سنة التخرج (التي يجب ألا تتجاوز خمس سنين من سنة التخرج)، والتخصص، والتقدير.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-CG Technical Director-Track Overview",
+    "question": "What is the CG Technical Director track about?",
+    "reference": "The Technical Director (TD) Training Program is designed to develop highly skilled TDs capable of handling the technical challenges in film and animation production. Participants will gain hands-on experience in pipeline development, rigging, rendering, and tools development, using industry-standard software like Maya, Houdini, and proprietary systems. The program emphasizes problem-solving, automation, and optimization within a collaborative production environment. Graduates will be prepared to manage and troubleshoot technical workflows, contributing effectively to high-end production pipelines.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0012",
+    "question": "هل جميع الكليات يمكنها التقديم؟",
+    "reference": "نعم، مع مراعاة أن التخصصات المؤهلة للتقديم تختلف حسب المسار التدريبي المعلن، لذلك يجب مراجعة شروط كل مسار قبل التسجيل.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-3D Animation-Track Overview",
+    "question": "What is the 3D Animation track about?",
+    "reference": "The Digital Arts & 3D Animation track develops graduates into production-ready CG artists and animators capable of rigging, animating, and polishing character and creature performances at a professional studio level. Across 1,800 hours, participants build hands-on expertise in cinematography and visual storytelling, rigging, body mechanics and acting-based animation, texturing and rendering-alongside integrating modern AI tools into the creative pipeline to stay aligned with the industry's latest developments-preparing them for high-demand roles across Egypt's growing animation, gaming, and VFX studios, as well as international outsourcing and remote production pipelines.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0013",
+    "question": "هل يشترط تقدير معين؟",
+    "reference": "يُحدد الحد الأدنى للتقدير في إعلان التقديم وغالبًا ما يكون \"جيد\"، وقد توجد استثناءات لبعض المسارات وفقًا لما يعلنه المعهد.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-3D Generalist-Track Overview",
+    "question": "What is the 3D Generalist track about?",
+    "reference": "The 3D Generalist track provides comprehensive training covering 3D modeling, sculpting, texturing, shading, lighting, grooming, and rendering, alongside Unreal Engine fundamentals and AI tools for digital arts, preparing participants for diverse creative roles.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0014",
+    "question": "ما هي المستندات المطلوبة للتقديم؟",
+    "reference": "عادةً تشمل المستندات المطلوبة: بطاقة الرقم القومي (سارية)، صورة شخصية حديثة، شهادة التخرج أو بيان التخرج، مستند الموقف من التجنيد (عند الطلب)، وأي مستندات إضافية يحددها إعلان التقديم.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-2D Animation and Motion Graphics-Track Overview",
+    "question": "What is the 2D Animation and Motion Graphics track about?",
+    "reference": "The 2D Animation and Motion Graphics track prepares graduates to become professional visual storytellers capable of transforming ideas into compelling animated content for film, television, advertising, and digital media. Across 1,145 hours, participants build hands-on expertise in character animation, motion graphics, storyboarding, visual storytelling, rigging, compositing, and industry-standard production workflows - preparing them for careers in animation studios, creative agencies, media production companies, and the rapidly growing digital content industry.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0015",
+    "question": "ما هي اختبارات القبول؟",
+    "reference": "تشمل اختبارات القبول عادةً: اختبار اللغة الإنجليزية (English Assessment)، اختبار القدرات والمنطق (IQ Assessment)، الاختبار التقني (Technical Assessment)، والمقابلات الشخصية (Interviews). ويتم إخطار المتقدم بموعد الاختبارات من خلال حسابه على بوابة التقديم.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-VFX Compositing-Track Overview",
+    "question": "What is the VFX Compositing track about?",
+    "reference": "The VFX Compositing track develops graduates into skilled compositing artists capable of seamlessly integrating visual elements and delivering high-quality cinematic shots at a professional level. Across track hours, participants gain hands-on expertise in compositing workflows, green screen keying, rotoscoping, tracking, color matching, CGI integration, and final shot finishing, preparing them for in-demand careers in film, television, advertising, animation, and digital media production.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0016",
+    "question": "ماذا أفعل إذا تغيبت عن الاختبار التحريري؟",
+    "reference": "في حالة إعلان موعد بديل من إدارة البرنامج، سيتم إخطار المتقدم عبر حسابه. وفي غير ذلك، يعتبر المتقدم معتذرًا عن استكمال إجراءات التقديم.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Game Art-Track Overview",
+    "question": "What is the Game Art track about?",
+    "reference": "Interactive Media & Game Art students in ITI will continue to specialize in their area of interest as well as join a game team where they will spend a significant amount of time working on a team-based project. They will design, create and integrate visual assets. They will enhance the looks, also making the environment more interactive with VFX for games produced in collaboration with 2D & 3D Game Art and Game Development students while balancing the development of personal projects and a portfolio.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0017",
+    "question": "ماذا أفعل إذا تغيبت عن الاختبار الشفهي (المقابلة الشخصية)؟",
+    "reference": "بادر بالاتصال بإدارة التواصل لتحديد موعد آخر.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Game Programming-Track Overview",
+    "question": "What is the Game Programming track about?",
+    "reference": "Game Programming is part of Interactive Media and Game Development Academy. The Game Programming Track provides students with the skills needed to design and develop interactive games. It covers core concepts such as programming fundamentals, game physics, graphics rendering, artificial intelligence, and game engine development. Through hands-on projects, students gain practical experience in creating engaging gameplay, optimizing performance, and building complete games for various platforms.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0018",
+    "question": "أين يمكنني أداء اختبارات القبول؟",
+    "reference": "يمكن للمتقدم أداء اختبارات القبول في الفرع الذي يختاره أثناء التسجيل على بوابة التقديم.  ملاحظة هامة: بعد اختيار مقر الاختبار، قد لا يكون من الممكن تغييره لاحقًا، لذا يُرجى التأكد تمامًا من اختيار المقر المناسب قبل استكمال التسجيل.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cloud Architecture-Track Overview",
+    "question": "What is the Cloud Architecture track about?",
+    "reference": "The Cloud Architecture Track prepares students to design, implement, and manage scalable cloud solutions by covering cloud computing, infrastructure as code, virtualization, and services across major platforms such as AWS and Azure. Through practical labs and projects, students gain hands-on experience in deploying secure, efficient cloud environments, automating infrastructure, and managing multi-cloud services, while also using AI-assisted tools to enhance monitoring and optimization. Graduates are equipped for roles such as cloud engineers, Data Center Engineers, and DevOps Engineers, ready to build modern systems that balance performance, security, and innovation.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0019",
+    "question": "هل يمكن إعادة الاختبار؟",
+    "reference": "لا يمكن إعادة الاختبارات إلا إذا أعلن المعهد رسميًا عن موعد بديل لبعض الحالات.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cyber Security-Track Overview",
+    "question": "What is the Cyber Security track about?",
+    "reference": "The Cyber Security track equips students with the knowledge and skills to protect digital systems and networks. It covers key areas such as network security, ethical hacking, web & mobile penetration, and incident response. Through hands-on training and real-world projects, the track prepares graduates for careers in cybersecurity, helping organizations defend against cyber threats and ensure data integrity and privacy.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0020",
+    "question": "هل يشترط الحصول على تقدير \"جيد\"؟",
+    "reference": "نعم، يشترط أن يكون المتقدم حاصلًا على تقدير عام \"جيد\" على الأقل. ويُستثنى من ذلك بعض التخصصات التي يحددها إعلان التقديم، مثل: 3D Art، Motion Graphics، Game Art، Game Development.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-System Administration-Track Overview",
+    "question": "What is the System Administration track about?",
+    "reference": "The System Administration track develops graduates into enterprise infrastructure professionals capable of deploying, managing, securing, and automating modern IT environments. Participants gain extensive hands-on experience with industry-standard technologies while leveraging AI-powered tools to enhance automation, troubleshooting, and operational efficiency, preparing them for high-demand roles in enterprise IT, cloud operations, and infrastructure management.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0021",
+    "question": "هل يشترط أن أكون خريج جامعة مصرية؟",
+    "reference": "يُقبل خريجو الجامعات المصرية أو ما يعادلها بشهادة معتمدة من المجلس الأعلى للجامعات المصرية.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Digital IC Design-Track Overview",
+    "question": "What is the Digital IC Design track about?",
+    "reference": "The Digital IC Design track develops graduates into hardware engineering specialists capable of designing, verifying, and physically implementing complex microchips at a professional level. Across 1,435 hours, participants build hands-on expertise in hardware description languages, digital verification, FPGA prototyping, IC layout, and ASIC physical design, preparing them for high-demand roles across global semiconductor companies, automotive tech centers, and electronics R&D hubs.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0022",
+    "question": "هل يمكن تعديل البيانات بعد التسجيل؟",
+    "reference": "طالما أن باب التقديم ما زال مفتوحًا، يمكن تعديل بعض البيانات من خلال حساب المتقدم، أما بعد غلق باب التقديم فقد لا يكون التعديل متاحًا.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Industrial Automation-Track Overview",
+    "question": "What is the Industrial Automation track about?",
+    "reference": "The Industrial Automation track develops graduates into highly skilled automation engineers capable of designing, integrating, and optimizing smart industrial systems. Across 1,506 hours, participants gain practical expertise in PLCs, HMI/SCADA, industrial robotics, motion control, process automation, industrial communication networks, and Industry 4.0 solutions-preparing them for high-demand careers across Egypt's manufacturing, energy, utilities, and smart factory sectors.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0023",
+    "question": "الموقع لا يعمل؟",
+    "reference": "يُرجى المحاولة مرة أخرى بعد قليل، وإذا استمرت المشكلة يمكن التواصل مع وحدة التواصل مع توضيح المشكلة وإرفاق لقطة شاشة إن أمكن.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Telco-Cloud Engineering-Track Overview",
+    "question": "What is the Telco-Cloud Engineering track about?",
+    "reference": "The Telco-Cloud Engineering Track focuses on next-generation wireless networks. It seamlessly blends advanced telecom infrastructure with cutting-edge cloud technologies, machine learning, and autonomous, agentic AI systems. Learners dive deep into modern cloud-native infrastructures. They master the deployment, optimization, and automated orchestration of 5G Cloud RAN (CRAN) and Open RAN (ORAN) architectures. Students work on real-world production challenges in the capstone graduation projects, which are designed, sponsored, and directly mentored by top-tier global telecom leaders. An intensive soft skills package is also delivered so that graduates can deeply understand how to manage projects and build teams.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0024",
+    "question": "لم تظهر النتيجة بعد؟",
+    "reference": "سيتم إعلان النتائج عبر حساب المتقدم بمجرد انتهاء أعمال التصحيح واعتمادها.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Embedded & Edge Architectures-Track Overview",
+    "question": "What is the Embedded & Edge Architectures track about?",
+    "reference": "Embedded & Edge Architectures track is a large-scale diploma program designed to take engineers from embedded systems concepts through to advanced, industry-grade specializations in automotive, real-time operating systems, Embedded Linux, Embedded Android, edge/Physical AI, and Embedded IOT. The track combines structured lectures with extensive hands-on XP.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0025",
+    "question": "ما هو موعد الامتحان؟",
+    "reference": "سيتم إخطارك بموعد الاختبار من خلال حسابك على موقع التقديم فور تحديده.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Cloud Platform Development - With AI-Assisted Operations-Track Overview",
+    "question": "What is the Cloud Platform Development - With AI-Assisted Operations track about?",
+    "reference": "Develops cloud and DevOps engineers with skills in Linux administration, Bash and Python scripting, containerization using Docker, orchestration with OpenShift and Kubernetes, infrastructure-as-code using Terraform, CI/CD pipelines, configuration management, and multi-cloud fundamentals across AWS, Google Cloud, and Azure, with microservices and message-queuing concepts. Graduates learn to automate build, release, and infrastructure provisioning, support cloud-native operations, and apply generative-AI-assisted operations. Graduates suit Junior DevOps Engineer, Cloud Engineer, and Linux System Administrator roles. This is the one track that genuinely earns a cloud/DevOps title; it is not a software-development or machine-learning qualification.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0026",
+    "question": "ما هي الإجراءات في حال عدم صدور أي من الأوراق المطلوبة للتقديم؟",
+    "reference": "في حالة عدم وجود أي من الأوراق المطلوبة، يُسمح للمتقدم بتقديم إقرار بأن يحضر الأوراق المطلوبة قبل ظهور النتيجة (في حالة نجاحه).",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-.NET-Track Overview",
+    "question": "What is the .NET track about?",
+    "reference": "Produces .NET enterprise full-stack developers with skills in ASP.NET Core applications, Web APIs, gRPC, C#, Entity Framework, SQL Server, Angular, and Azure/Docker deployment. The track applies SOLID, Domain-Driven Design (DDD), event-driven design, and Test-Driven Development (TDD). A .NET-native generative AI strand covers AI integration, RAG, agents, and MCP, enabling graduates to build AI features on the Microsoft stack. Graduates also gain Power Platform, CRM, and Power BI skills. Graduates suit .NET Full-Stack Developer, .NET Backend Developer, Enterprise Application Developer, and Dynamics 365 / Power Platform Developer roles, with AI application/integration as a portfolio-backed secondary. The program develops AI-assisted enterprise engineers, not machine-learning engineers, prepared to contribute to — not lead — architecture.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0027",
+    "question": "ما هو موعد إعلان النتيجة النهائية؟",
+    "reference": "تعلن النتيجة في النصف الثاني من شهر سبتمبر.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Cross Platform Mobile App Development with AI Integration-Track Overview",
+    "question": "What is the Cross Platform Mobile App Development with AI Integration track about?",
+    "reference": "Develops cross-platform application developers who build mobile apps with Flutter, React Native, and .NET MAUI on C#/.NET or Node.js back-ends, with TypeScript and CI/CD basics, plus a full generative-AI strand covering LLM integration, RAG, agents/MCP, and AI-assisted coding delivered in .NET or JavaScript. Once consolidated on a primary framework, graduates suit Cross-Platform Mobile Developer, .NET Developer, or Full-Stack Developer roles, with AI application/integration as a secondary capability. Not a machine-learning qualification. Note: the programme is over-scoped across web, .NET, and mobile; graduates are most employable after focusing on one primary stack.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0028",
+    "question": "هل يمكن التأجيل في حالة القبول؟",
+    "reference": "لا يمكن التأجيل، وسيتعين على المتقدم التسجيل مرة أخرى مع الدفعة الجديدة.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Full-Stack Web Solutions Development & UI Engineering with AI Integration-Track Overview",
+    "question": "What is the Full-Stack Web Solutions Development & UI Engineering with AI Integration track about?",
+    "reference": "Develops front-end and full-stack web engineers with UI/UX skills, building responsive and accessible interfaces using React with Next.js and Angular with TypeScript, modern state management, and design-system practices. The track extends to full-stack development with Node.js, Nest.js, GraphQL, and databases. A dedicated UI/UX strand bridges design and implementation, while a JavaScript-native generative-AI strand covering LLM integration, RAG, agents/MCP, and AI-assisted coding enables intelligent web features. Graduates suit Front-End Developer, UI Engineer, and Full-Stack JavaScript Developer roles, with AI web-integration as a secondary capability. Produces AI-assisted web engineers, not machine-learning engineers.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0029",
+    "question": "سجلت بالموقع ورفعت الأوراق المطلوبة ولم أُخطر بموعد الاختبار؟",
+    "reference": "يجب التأكد من إدخال مكان الامتحان حتى يتسنى لنظام التقديم تحديد موعد الاختبار.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Java Enterprise & Cloud Native Development with AI Integration-Track Overview",
+    "question": "What is the Java Enterprise & Cloud Native Development with AI Integration track about?",
+    "reference": "Java enterprise and cloud native development with AI integration develops interns from foundational computing knowledge into job-ready enterprise Java, Spring, cloud native, and AI-enabled application development capabilities.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0030",
+    "question": "لم يتحدد لي معاد مقابلة شخصية إلى الآن؟",
+    "reference": "يجب التأكد من إدخال جميع الرغبات حتى يتسنى لنظام التقديم تحديد موعد المقابلة الشخصية.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Native Mobile Applications Development with AI Integration-Track Overview",
+    "question": "What is the Native Mobile Applications Development with AI Integration track about?",
+    "reference": "This track equips participants with the skills required to design, develop, test, and deploy high-quality native mobile applications for iOS and Android platforms. Through hands-on training and real-world projects, learners gain practical experience in mobile UI design, application architecture, data management, testing, and industry best practices, preparing them for careers as professional mobile application developers.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0031",
+    "question": "هل يمكنني الحصول على المنحة بمقابل مادي حيث أن شروط المنحة لا تنطبق علي؟",
+    "reference": "لا يمكن ذلك، حيث إنها منحة مجانية مقدمة من وزارة الاتصالات وتكنولوجيا المعلومات بشروط محددة.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Open-Source Full-Stack Web Development with AI Integration-Track Overview",
+    "question": "What is the Open-Source Full-Stack Web Development with AI Integration track about?",
+    "reference": "Develops Open-Source full-stack web developers across PHP/Laravel and JavaScript (Node.js, NestJS, React, Vue, GraphQL), with MySQL/MongoDB, REST APIs, Linux, Docker, and Kubernetes, plus open-source ERP and CMS customization. A code-first generative-AI strand covering LLM integration, RAG, agents, LangChain, and LangGraph enables graduates to add intelligent features. Graduates suit PHP/Laravel Developer, Full-Stack Developer, and Web/Backend Developer roles (with open-source ERP/CMS as adjacent options), and AI application integration as a secondary capability, once they consolidate on a primary stack. Not a machine-learning qualification.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0032",
+    "question": "هل متوفر التسجيل في كورسات منفصلة ليست لها علاقة بالمنحة؟",
+    "reference": "لا يوجد لدينا إلا منحتي الـ 9 شهور والمنحة المكثفة الـ 4 شهور، ولكن يمكنك الدخول على موقعنا مهارة تك حيث يقدم العديد من الكورسات التي نقدمها في المنح، وتكون جميعها أونلاين وبدون أي تكاليف أو شروط. الموقع: https://maharatech.gov.eg",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Telecom Software Development with AI Integration-Track Overview",
+    "question": "What is the Telecom Software Development with AI Integration track about?",
+    "reference": "Develops telecom software for billing, real-time charging, BSS/OSS, and VAS platforms. Covers protocols including SMPP, Diameter, SS7, SIGTRAN, and SCTP, along with VoIP using Asterisk and 4G/5G/IMS concepts. The track is built on Java, Python, C, and Erlang with REST, PostgreSQL, MongoDB, Linux, and Docker, and includes a generative-AI strand for LLM integration. Graduates build telecom apps, suited for Telecom Software, BSS/OSS, Backend, or VoIP Developer roles. This is a telecom software track with a specialized domain edge.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "kb-kb-0033",
+    "question": "هل الحصول على المنحة يضمن التوظيف؟",
+    "reference": "يهدف البرنامج إلى تأهيل المتدربين لسوق العمل من خلال تدريب احترافي ومشروعات تطبيقية وفرص للتواصل مع الشركات، إلا أن القبول في البرنامج لا يُعد ضمانًا للتوظيف.",
+    "source": "kb",
+    "status": "done"
+  },
+  {
+    "id": "track-AI-Driven Software Testing & Validation-AI-Driven Software Testing & Quality Assurance-Job Profiles",
+    "question": "What job profiles can graduates of the AI-Driven Software Testing & Quality Assurance track pursue?",
+    "reference": "SDET / Test Automation Engineer; Quality Engineer (QA & Process Improvement); Performance Testing Engineer; Mobile Test Automation Engineer; Security Testing Engineer; AI-Augmented / GenAI Testing Engineer; API Test Automation Engineer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cognitive Computing and Artificial Intelligence-AI and Machine Learning-Job Profiles",
+    "question": "What job profiles can graduates of the AI and Machine Learning track pursue?",
+    "reference": "Agentic AI Engineer; Artificial Intelligence Engineer; Generative AI Engineer; Natural Language Processing (NLP) Engineer; Computer Vision Engineer; MLOps Engineer; LLM Engineer; Machine Learning Engineer; Data Scientist",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Architecture Design and Visualization-Job Profiles",
+    "question": "What job profiles can graduates of the Architecture Design and Visualization track pursue?",
+    "reference": "Architectural Designer; Architectural Visualizer; Lighting Design Engineer; Technical Office Engineer; Architect Site Engineer; Architectural BIM Technician",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-AEC Informatics-Job Profiles",
+    "question": "What job profiles can graduates of the AEC Informatics track pursue?",
+    "reference": "AEC Informatics Specialist; AEC Software Developer; BIM Automation Developer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Management-Job Profiles",
+    "question": "What job profiles can graduates of the Data Management track pursue?",
+    "reference": "Data Engineer; Big Data Engineer; Business Intelligence Developer / Analyst; Data Integration Specialist; Data Warehouse Modeler",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Science-Job Profiles",
+    "question": "What job profiles can graduates of the Data Science track pursue?",
+    "reference": "Data Scientist; Machine Learning Engineer; GenAI Engineer; MLOps Engineer; Data Analyst; Bigdata Analyst",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-ERP Consulting-Job Profiles",
+    "question": "What job profiles can graduates of the ERP Consulting track pursue?",
+    "reference": "SAP Financial Consultant; SAP Material Management Consultant; SAP Controlling Consultant; SAP Sales & Distribution Consultant; SAP SuccessFactors Consultant; SAP Production Planning Consultant; SAP ABAP Developer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Geospatial Technologies (GIS)-Job Profiles",
+    "question": "What job profiles can graduates of the Geospatial Technologies (GIS) track pursue?",
+    "reference": "GIS Developer; GIS Analyst; GIS Engineer; GeoAI Engineer; GIS Solution Engineer; GIS Sales Engineer; GIS Db Administrator; GIS Specialist; GIS Instructor",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Architecture Design and Visualization-Job Profiles",
+    "question": "What job profiles can graduates of the Architecture Design and Visualization track pursue?",
+    "reference": "Architectural Designer; Architectural Visualizer; Lighting Design Engineer; Technical Office Engineer; Architect Site Engineer; Architectural BIM Technician",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Furniture Design and Visualization-Job Profiles",
+    "question": "What job profiles can graduates of the Furniture Design and Visualization track pursue?",
+    "reference": "Furniture Designer; Furniture Visualiser; Technical Office",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-CG Technical Director-Job Profiles",
+    "question": "What job profiles can graduates of the CG Technical Director track pursue?",
+    "reference": "Pipeline Technical Director (Pipeline TD); Character TD Artist; Rendering TD Artist; FX and Dynamics Artist; CG Tools Developer; FX Technical Director",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-3D Animation-Job Profiles",
+    "question": "What job profiles can graduates of the 3D Animation track pursue?",
+    "reference": "3D Rigger; Layout Artist; Creature Animator; VFX Animator",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-3D Generalist-Job Profiles",
+    "question": "What job profiles can graduates of the 3D Generalist track pursue?",
+    "reference": "3D Generalist Artist; Look Development Artist; 3D Modeler; 3D Character Artist; 3D Environment Artist; Character FX Artist",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-2D Animation and Motion Graphics-Job Profiles",
+    "question": "What job profiles can graduates of the 2D Animation and Motion Graphics track pursue?",
+    "reference": "2D Animator; Illustration Artist; Motion Graphic Designer; Concept Artist; Environment Designer; Character Designer; 3D Motion Graphic Designer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-VFX Compositing-Job Profiles",
+    "question": "What job profiles can graduates of the VFX Compositing track pursue?",
+    "reference": "VFX Compositor; Matchmoving Artist; Mattepainting Artist",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Game Art-Job Profiles",
+    "question": "What job profiles can graduates of the Game Art track pursue?",
+    "reference": "Character Artist; Hard-surface Artist; Game-play Animator; XR Artist; Concept Artist; Environment Artist; Technical Artist; FX Game Artist; Technical Director for Games; Shading Artist",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Game Programming-Job Profiles",
+    "question": "What job profiles can graduates of the Game Programming track pursue?",
+    "reference": "Game Programmer; Unity Developer; XR Programmer; Unreal Developer; Engine Programmer; Game Designer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cloud Architecture-Job Profiles",
+    "question": "What job profiles can graduates of the Cloud Architecture track pursue?",
+    "reference": "Cloud Administrator; Cloud Support Engineer; Data Center Engineer; DevOps Engineer",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cyber Security-Job Profiles",
+    "question": "What job profiles can graduates of the Cyber Security track pursue?",
+    "reference": "Cybersecurity Engineer; Cyber Threat Analyst; Web Application Penetration Testers; Mobile Application Penetration Testers; Incident Responder and Digital Forensics Analyst; GRC Specialist",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-System Administration-Job Profiles",
+    "question": "What job profiles can graduates of the System Administration track pursue?",
+    "reference": "System Administrator; Computer Networks Engineer; DevOps Engineer; Database Administrator",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Embedded & Edge Architectures-eligibility+companies",
+    "question": "I'm an Electronics Engineering grad -- am I even eligible for the Embedded & Edge Architectures track, and what kind of companies hire from it after?",
+    "reference": "Who May Apply: Eligible Majors: Electrical power Engineering; Electro-mechanical Engineering; Electronics Engineering; Communication Engineering; Mechatronics Engineering; Computer Engineering; Computer Science; Minimum Grade: Good | Where Graduates Work: Brightskies; CyShield; ALARABY; Valeo; VehiclEvo; SEITech; Coretech; Luxoft; TechConsultix; Si-Vision; Appraid; expleo; eJad",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cyber Security-hours-mode",
+    "question": "How many hours is the Cyber Security track total, and is it actually online or do I need to show up in person?",
+    "reference": "Program Details: Total Hours: 1,326hrs; Delivery Mode: Blended; Delivery Details: Online & on-site. Hands-on labs are conducted in-person. Online components cover theory and self-study modules on MaharaTech.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cyber Security-certifications",
+    "question": "What certifications do I walk away with from the Cyber Security track, and how many am I required to get minimum?",
+    "reference": "Certifications: Minimum Certifications Required: 4; Certifications Earned: eWPT-Web Application Penetration Tester; eMAPT-Mobile Application Penetration Tester; eCIR-Certified Incident Responder; NSE 4-Fortinet NSE 4 (Network Security Expert Level 4); Student Deliverable: Every graduate must obtain an international certification relevant to their specialisation eWPT, eMAPT, or eCIR-issued by ELearn Security, confirming professional readiness for the field.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Native Mobile Applications Development with AI Integration-eligibility",
+    "question": "I studied something totally unrelated to CS -- can I still get into Native Mobile Development, and is there a minimum grade I need?",
+    "reference": "Who May Apply: Eligible Majors: All University Graduates; Minimum Grade: Good",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cognitive Computing and Artificial Intelligence-AI and Machine Learning-selection",
+    "question": "What's the actual interview process like for AI and Machine Learning -- like what stages do I go through?",
+    "reference": "Selection Process: Step Number: 01; Stage Name: IQ & English Exam; Description: Online exam covering problem-solving aptitude and English proficiency.; Step Number: 02; Stage Name: Technical Exam; Description: Computer-based assessment covering the program's core technical fundamentals.; Step Number: 03; Stage Name: Technical Interview; Description: Interview with the technical committee.; Step Number: 04; Stage Name: Interpersonal Interview; Description: Candidates who pass the technical interview are invited to this final stage.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Science-companies",
+    "question": "Which companies actually end up hiring Data Science graduates from this program?",
+    "reference": "Where Graduates Work: Vodafone Egypt; Vois; Cyshield; BBI; EFG Hermes; Data Science; Etisalat Egypt; Orange Egypt; Fawry; Aman; AAIB; CIB; Valeo; National Bank of Egypt; Bank Misr; Integrant; IBM; PwC",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cognitive Computing and Artificial Intelligence-AI and Machine Learning-eligibility",
+    "question": "Is the AI and Machine Learning track only for computer science majors or can engineering grads apply too?",
+    "reference": "Who May Apply: Eligible Majors: Engineering; Science (Computer Science, Statistics and Mathematics); Computing and Informatics; Computing and Artificial Intelligence; Computing and Data Science; Minimum Grade: Good",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Native Mobile Applications Development with AI Integration-certifications",
+    "question": "For Native Mobile Development, what certifications do I end up getting by the end?",
+    "reference": "Certifications: Minimum Certifications Required: 2; Certifications Earned: iOS — App Development with Swift Certified User; Android — Associate Android Developer; Student Deliverable: Every graduate must deliver at least one freelancing job and obtain an international certification relevant to their specialisation.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-Data Science-hours-mode",
+    "question": "How long does the Data Science track run in hours, and is it hands-on or mostly theory?",
+    "reference": "Program Details: Total Hours: 1,455hrs; Delivery Mode: Blended; Delivery Details: Online & on-site. Hands-on labs are conducted in-person. Online components cover theory and self-study modules on MaharaTech.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Embedded & Edge Architectures-eligibility",
+    "question": "Embedded & Edge Architectures -- do I need a specific major, and what grade do I need to qualify?",
+    "reference": "Who May Apply: Eligible Majors: Electrical power Engineering; Electro-mechanical Engineering; Electronics Engineering; Communication Engineering; Mechatronics Engineering; Computer Engineering; Computer Science; Minimum Grade: Good",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-Cloud Architecture-certifications",
+    "question": "What certifications should I expect from the Cloud Architecture track, and roughly how many are required?",
+    "reference": "Certifications: Minimum Certifications Required: 4; Certifications Earned: RHCSA-Red Hat Certified System Administrator; AWS-SAA-C03-AWS Certified Solutions Architect - Associate; CKA-Certified Kubernetes Administrator; NCP-MCI-Nutanix Certified Professional - Multicloud Infrastructure; Student Deliverable: Every graduate must obtain an international certification relevant to their specialisation - RHCSA, AWS-SAA-C03, or CKA, NCP-MCI-confirming professional readiness for the field.",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-.NET-eligibility+companies",
+    "question": "Is a Computer Science degree required for the .NET track, or are related majors okay too, and what companies actually hire from it?",
+    "reference": "Who May Apply: Eligible Majors: Computer Engineering; Computer Science; Related disciplines; Minimum Grade: Good or higher | Where Graduates Work: Link Development; ITWorx; Raya Information Technology; E-Finance; Vodafone VOIS; Orange Egypt; Etisalat Egypt; WE; DXC Technology; Integrant; CrossWorkers; National Bank of Egypt (NBE); Banque Misr; CIB; QNB Alahli; Ahli United Bank; ADIB Egypt; EFG Hermes; Fawry; ValU; Paymob; PwC; KPMG; EY; Deloitte",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-Game Programming-eligibility",
+    "question": "I don't have amazing grades -- can I still apply to Game Programming, and is there a specific major required?",
+    "reference": "Who May Apply: Eligible Majors: All Recognized University Degrees; Minimum Grade: Fair",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Content Developments-3D Animation-eligibility",
+    "question": "I studied Fine Arts, not IT -- would I even qualify for the 3D Animation track?",
+    "reference": "Who May Apply: Eligible Majors: Fine Arts; Applied Arts; Art Education; Computer Graphics; Media & Design; All Academic Disciplines; Minimum Grade: Fair",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Information Systems-ERP Consulting-companies",
+    "question": "What companies do ERP Consulting graduates typically end up working at?",
+    "reference": "Where Graduates Work: SAP; PWC; IBM; Capgemini; Accenture; Edraky; Labs; Solex; SNS; Valeo; Atos; CIC; Altivate; Unilever; P&G; TOYOTA",
+    "source": "tracks",
+    "status": "done"
+  },
+  {
+    "id": "track-Industrial Training-Digital IC Design-eligibility+prereq",
+    "question": "What background do I need for Digital IC Design, and what should I brush up on before applying?",
+    "reference": "Who May Apply: Eligible Majors: Communications and Electronics Engineering; Computer Engineering; Minimum Grade: Good | Prerequisite Resources: Resource Name: Digital System Design using Verilog HDL; URL: https://maharatech.gov.eg/course/view.php?id=2382; Resource Name: Mastering TCL Shell Scripting; URL: https://maharatech.gov.eg/course/view.php?id=2278; Resource Name: Logic Circuits; URL: https://youtube.com/playlist?list=PLkOpA9uAb9H3e0sTeEqkR-W5PwV805TG; Resource Name: ITI Values & Mission; URL: https://iti.gov.eg/about-us",
+    "source": "tracks",
+    "status": "not done"
+  },
+  {
+    "id": "track-Cyber Security, Cloud, and Infrastructure Services-System Administration-hours-mode",
+    "question": "How many hours is the System Administration track, and is it done remotely or in person?",
+    "reference": "Program Details: Total Hours: 1,236hrs; Delivery Mode: Blended; Delivery Details: Online & on-site. Hands-on labs are conducted in-person. Online components cover theory and self-study modules on MaharaTech.",
+    "source": "tracks",
+    "status": "not done"
+  },
+  {
+    "id": "track-Software Engineering & Agentic AI Development-Full-Stack Web Solutions Development & UI Engineering with AI Integration-eligibility",
+    "question": "Can literally any university graduate apply to the Full-Stack Web track, or is there a specific major needed?",
+    "reference": "Who May Apply: Eligible Majors: All University Graduates; Minimum Grade: Good",
+    "source": "tracks",
+    "status": "not done"
+  },
+  {
+    "id": "track-Information Systems-Geospatial Technologies (GIS)-eligibility+companies",
+    "question": "I'm a civil engineer -- does that qualify me for the GIS track, and what kind of places hire graduates from it?",
+    "reference": "Who May Apply: Eligible Majors: Computer Engineering; Architecture Engineers; Urban Planner Engineers; Civil Engineers; Geologists; Petroleum Engineer; Minimum Grade: Good | Where Graduates Work: Esri North Africa; HERE Technologies; Qualit Standard (Qsit); Etisalat Misr; WE; Vodafone Egypt; Khatib & Alami; Dar Al-Handasah; Schneider Electric; Elsewedy; Hassan Allam; Edge-Pro; DSC; Ministry of Planning; Ministry of Agriculture; DST",
+    "source": "tracks",
+    "status": "not done"
+  },
+  {
+    "id": "track-Industrial Training-Telco-Cloud Engineering-eligibility",
+    "question": "Is Telco-Cloud Engineering open to any engineering major, or does it have to be communications engineering specifically?",
+    "reference": "Who May Apply: Eligible Majors: Communications Engineering; Minimum Grade: Good",
+    "source": "tracks",
+    "status": "not done"
+  }
+]

@@ -1,0 +1,250 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>ITI Admin Panel</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <h1>ITI <span>Admin Panel</span></h1>
+
+    <nav class="page-switch" aria-label="Sections">
+      <a href="/" aria-current="page">Institute information</a>
+      <a href="/documents">Knowledge documents</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="who" class="who"></span>
+      <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+
+  <div class="page-head">
+    <div class="page-head-text">
+      <h2>Institute information</h2>
+      <p>What the assistant tells applicants about ITI.</p>
+    </div>
+
+    <!-- The button stays outside the form it submits; `form="info-form"`
+         is what connects them, so it can sit here beside the heading. -->
+    <div class="page-head-actions">
+      <span id="dirty-state" class="dirty-state" role="status" aria-live="polite"></span>
+      <button type="submit" form="info-form" id="save" class="btn btn-primary" disabled>Save changes</button>
+    </div>
+  </div>
+
+  <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>
+
+  <form id="info-form" novalidate>
+
+    <fieldset class="group">
+      <legend>Core facts</legend>
+
+      <div class="field" data-field="about" data-widget="text">
+        <label for="f-about">About ITI</label>
+        <textarea id="f-about" rows="3"></textarea>
+        <small class="help">What ITI is, in a sentence or two.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="mission" data-widget="text">
+        <label for="f-mission">Mission</label>
+        <textarea id="f-mission" rows="3"></textarea>
+        <small class="help">ITI's mission or purpose.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="affiliation" data-widget="text">
+        <label for="f-affiliation">Affiliation</label>
+        <textarea id="f-affiliation" rows="2"></textarea>
+        <small class="help">Parent body, e.g. an affiliate of MCIT.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="founded" data-widget="text">
+        <label for="f-founded">Founded</label>
+        <input id="f-founded" type="text">
+        <small class="help">Year or date ITI was established.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Program</legend>
+
+      <div class="field" data-field="programs" data-widget="programs">
+        <span class="label">Programs offered</span>
+        <div class="rows" data-programs></div>
+        <button type="button" class="btn btn-quiet" data-add-program>Add program</button>
+        <small class="help">
+          Each program ITI offers. Duration and delivery mode belong to the
+          program, and both are optional &mdash; a name on its own is enough.
+        </small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="funding" data-widget="text">
+        <label for="f-funding">Funding and fees</label>
+        <textarea id="f-funding" rows="2"></textarea>
+        <small class="help">Who funds it and what applicants pay.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="eligibility" data-widget="text">
+        <label for="f-eligibility">Who may apply</label>
+        <textarea id="f-eligibility" rows="2"></textarea>
+        <small class="help">Who may apply.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Branches</legend>
+
+      <div class="field" data-field="branches" data-widget="select-list">
+        <label for="f-branches">Branch locations</label>
+        <ul class="chips" data-chips></ul>
+        <div class="chip-add">
+          <select id="f-branches" data-chip-select></select>
+          <button type="button" class="btn btn-quiet" data-chip-add>Add branch</button>
+        </div>
+        <small class="help">Pick a location to add it. Ones already added are removed from the list.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="branch_tracks" data-widget="branch-tracks">
+        <label for="f-bt-branch">Tracks by branch</label>
+        <select id="f-bt-branch" data-branch-select></select>
+
+        <p class="hint" data-empty-hint hidden>
+          Add branch locations above first, then pick one here to manage its tracks.
+        </p>
+
+        <div class="panel" data-track-panel hidden>
+          <p class="panel-title">
+            Tracks at <strong data-current-branch></strong>
+          </p>
+
+          <ul class="chips" data-chips></ul>
+          <p class="hint" data-no-tracks hidden>No tracks added for this branch yet.</p>
+
+          <div class="chip-add">
+            <select data-track-select aria-label="Track to add"></select>
+            <button type="button" class="btn btn-quiet" data-track-add>Add track</button>
+          </div>
+
+          <details class="custom">
+            <summary>Add a track that isn't in the list</summary>
+            <div class="chip-add">
+              <input type="text" data-custom-track placeholder="Track name" aria-label="New track name">
+              <button type="button" class="btn btn-quiet" data-custom-add>Add</button>
+            </div>
+          </details>
+        </div>
+
+        <small class="help">Tracks are saved per branch. Pick a branch to see and edit only its tracks.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Dates and applying</legend>
+
+      <div class="field" data-field="admission_starts" data-widget="text">
+        <label for="f-admission_starts">Admission opens</label>
+        <input id="f-admission_starts" type="text">
+        <small class="help">When applications open. Free text, e.g. "15th of July".</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="admission_ends" data-widget="text">
+        <label for="f-admission_ends">Admission closes</label>
+        <input id="f-admission_ends" type="text">
+        <small class="help">When applications close. Free text, e.g. "1st of August".</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="program_starts" data-widget="text">
+        <label for="f-program_starts">Program starts</label>
+        <input id="f-program_starts" type="text">
+        <small class="help">When the training itself begins.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="application_portal" data-widget="text">
+        <label for="f-application_portal">How to apply</label>
+        <input id="f-application_portal" type="url">
+        <small class="help">Where to apply.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+    </fieldset>
+
+    <fieldset class="group">
+      <legend>Contact</legend>
+
+      <div class="field" data-field="website" data-widget="text">
+        <label for="f-website">Website</label>
+        <input id="f-website" type="url">
+        <small class="help">Official website.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="contact_email" data-widget="text">
+        <label for="f-contact_email">Contact email</label>
+        <input id="f-contact_email" type="email" autocomplete="email">
+        <small class="help">Public contact email.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="contact_phone" data-widget="text">
+        <label for="f-contact_phone">Contact phone</label>
+        <input id="f-contact_phone" type="tel" autocomplete="tel">
+        <small class="help">Public contact phone.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+
+      <div class="field" data-field="social_links" data-widget="list">
+        <label for="f-social_links">Social media</label>
+        <ul class="chips" data-chips></ul>
+        <div class="chip-add">
+          <input id="f-social_links" type="text" placeholder="Add a link" data-chip-input>
+          <button type="button" class="btn btn-quiet" data-chip-add>Add</button>
+        </div>
+        <small class="help">Official social media pages.</small>
+        <p class="error" data-error hidden></p>
+      </div>
+    </fieldset>
+
+  </form>
+</div>
+
+<template id="tpl-chip">
+  <li class="chip">
+    <span data-chip-text></span>
+    <button type="button" class="chip-remove" data-chip-remove>&times;</button>
+  </li>
+</template>
+
+<template id="tpl-program">
+  <div class="row">
+    <input type="text" class="row-main" data-program-name placeholder="Program name"
+           aria-label="Program name">
+    <input type="text" class="row-duration" data-program-duration
+           placeholder="Duration (optional)" aria-label="Duration">
+    <select data-program-mode aria-label="Delivery mode"></select>
+    <button type="button" class="btn btn-danger-quiet" data-remove-program>Remove</button>
+  </div>
+</template>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>

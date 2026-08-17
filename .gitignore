@@ -63,5 +63,10 @@ migrations/CLAUDE.md
 src/app/rag/CLAUDE.md
 src/app/repositories/CLAUDE.md
 .claude/
+.claudeignore
 
 .streamlit
+src/app/agent/ITI_SBG.py
+
+data/uploaded_track_documents/
+data/kb_backups/
