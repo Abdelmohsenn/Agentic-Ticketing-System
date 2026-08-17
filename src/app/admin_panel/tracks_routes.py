@@ -76,6 +76,11 @@ def get_document(track_id: int) -> FileResponse:
         path,
         media_type="application/pdf",
         filename=meta.get("original_filename", path.name),
+        # "inline", so following the link from the panel opens the PDF in the
+        # browser's viewer. The default of "attachment" downloads it instead,
+        # which is the wrong move when the point is a quick look at what was
+        # uploaded. The filename above still names it if they do save it.
+        content_disposition_type="inline",
     )
 
 
