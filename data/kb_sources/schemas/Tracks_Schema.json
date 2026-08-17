@@ -1,0 +1,173 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "ITITrainingProgramSchema",
+  "type": "object",
+  "properties": {
+    "Program": {
+      "type": "string",
+      "example": "9 Months"
+    },
+    "Scope": {
+      "type": "object",
+      "properties": {
+        "<Folder name on drive>": {
+          "type": "object",
+          "properties": {
+            "<Track Name>": {
+              "type": "object",
+              "properties": {
+                "Track Overview": {
+                  "type": "string",
+                  "example": "<Track description and career goals placeholder>"
+                },
+                "Job Profiles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "example": "<Job title placeholder>"
+                  }
+                },
+                "Program Details": {
+                  "type": "object",
+                  "properties": {
+                    "Total Hours": {
+                      "type": "string",
+                      "example": "<e.g., 1,155hrs>"
+                    },
+                    "Delivery Mode": {
+                      "type": "string",
+                      "example": "<e.g., Blended (Online & on-site)>"
+                    },
+                    "Delivery Details": {
+                      "type": "string",
+                      "example": "<e.g., Hands-on labs in-person, theoretical & self-study online on MaharaTech>"
+                    }
+                  }
+                },
+                "Where Graduates Work": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "example": "<Company name placeholder>"
+                  }
+                },
+                "Certifications": {
+                  "type": "object",
+                  "properties": {
+                    "Minimum Certifications Required": {
+                      "type": "string",
+                      "example": "<e.g., 4 or student deliverable requirement>"
+                    },
+                    "Certifications Earned": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "example": "<Certification name placeholder>"
+                      }
+                    },
+                    "Student Deliverable": {
+                      "type": "string",
+                      "example": "<e.g., Must obtain an international certification relevant to specialisation>"
+                    }
+                  }
+                },
+                "Selection Process": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "Step Number": {
+                        "type": "string",
+                        "example": "<Step number placeholder, e.g., 01>"
+                      },
+                      "Stage Name": {
+                        "type": "string",
+                        "example": "<Stage title placeholder>"
+                      },
+                      "Description": {
+                        "type": "string",
+                        "example": "<Stage description placeholder>"
+                      }
+                    }
+                  }
+                },
+                "Who May Apply": {
+                  "type": "object",
+                  "properties": {
+                    "Eligible Majors": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "example": "<Eligible degree/major placeholder>"
+                      }
+                    },
+                    "Minimum Grade": {
+                      "type": "string",
+                      "example": "<Minimum grade requirement placeholder, e.g., Good>"
+                    }
+                  }
+                },
+                "Program Total Courses and Content": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "Category": {
+                        "type": "string",
+                        "example": "<Category name placeholder>"
+                      },
+                      "Hours": {
+                        "type": "string",
+                        "example": "<Number of hours placeholder>"
+                      },
+                      "Percentage": {
+                        "type": "string",
+                        "example": "<Percentage share placeholder>"
+                      },
+                      "Key Courses": {
+                        "type": "array",
+                        "items": {
+                          "type": "string",
+                          "example": "<Course name placeholder>"
+                        }
+                      }
+                    }
+                  }
+                },
+                "Prerequisite Resources": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "Resource Name": {
+                        "type": "string",
+                        "example": "<Resource name placeholder>"
+                      },
+                      "URL": {
+                        "type": "string",
+                        "example": "<Resource link placeholder>"
+                      }
+                    }
+                  }
+                },
+                "Application Information": {
+                  "type": "object",
+                  "properties": {
+                    "Application Portal": {
+                      "type": "string",
+                      "example": "<Website placeholder, e.g., ITI.GOV.EG>"
+                    },
+                    "Application Details": {
+                      "type": "string",
+                      "example": "<Application timeline or instructions placeholder>"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

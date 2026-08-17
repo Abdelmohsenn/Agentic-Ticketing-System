@@ -17,6 +17,7 @@ from app.core.config import get_settings
 from app.core.container import get_session
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
+from app.rag.retrieval.question_routing import detect_section_filter, detect_track_filter
 
 logger = logging.getLogger(__name__)
 
@@ -50,8 +51,33 @@ class ITI_Assistant:
         top_k = self.settings.top_k
         query_vec = await get_embedding_provider().embed_query(question)
 
+        # Hybrid rather than pure cosine: a literal phrase like "Fundamental
+        # Courses" still ranks under ts_rank inside a long chunk where the
+        # embedding has averaged it away. The raw question goes to the keyword
+        # half, the vector to the dense half, and the two are fused by rank.
+        #
+        # Scoped by track and section where the question names one. Every chunk
+        # carries the same four-line header, so sections from unrelated tracks
+        # score within a few hundredths of the right ones and crowd them out —
+        # filtering first drops the candidate pool from 320 chunks to that
+        # track's 10, which ranking alone cannot do.
         async for session in get_session():
-            results = await PgVectorRetriever(session).search(query_vec, top_k=top_k)
+            retriever = PgVectorRetriever(session)
+
+            filters = await detect_track_filter(retriever, question) or {}
+            section = detect_section_filter(question)
+            if section:
+                filters["section"] = section
+
+            results = await retriever.search_hybrid(
+                query_vec, question, top_k=top_k, filters=filters or None
+            )
+
+            # A filter that matches nothing must not leave the user with no
+            # context at all — fall back to the unscoped search.
+            if not results and filters:
+                logger.info("No chunks matched filters %s; retrying unscoped", filters)
+                results = await retriever.search_hybrid(query_vec, question, top_k=top_k)
 
         if not results:
             return ""

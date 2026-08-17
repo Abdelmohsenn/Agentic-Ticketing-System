@@ -1,0 +1,753 @@
+/* ITI Admin Panel
+ *
+ * Colours follow the public ITI site: deep crimson actions, navy-slate text,
+ * near-white surfaces, and the red rule that sits to the left of its headings.
+ *
+ * Inter is fetched from Google Fonts but never required -- the stack below falls
+ * back to the system UI font, so the panel still looks right offline.
+ */
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+:root {
+  --crimson: #9c1b31;        /* primary actions, as the site's buttons */
+  --crimson-hover: #7d1527;
+  --crimson-bright: #c4162e; /* logo red, heading rules, active accents */
+  --crimson-soft: #fdf2f4;
+  --navy: #16203a;           /* the dark end of the site's hero gradient */
+
+  --bg: #f4f5f8;
+  --surface: #ffffff;
+  --surface-sunken: #f0f1f5;
+  --text: #2e3450;
+  --heading: #3f4468;
+  --muted: #6b7186;
+  --border: #e1e3ea;
+  --border-strong: #c8ccd8;
+
+  --danger: #b3261e;
+  --danger-bg: #fdf2f1;
+  --warn: #8a5a00;
+  --warn-bg: #fff8e8;
+  --ok: #1c6b3f;
+  --ok-bg: #f0f9f3;
+
+  --radius: 6px;
+  --gap: 8px;
+}
+
+/* Light only, on purpose. The public ITI site is a light interface and this
+ * panel sits beside it, so it does not follow the operating system into dark
+ * mode -- a staff tool that looks like a different product at night is worse
+ * than one that simply looks like ITI all the time. */
+:root { color-scheme: light; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+/* The hero gradient from the site, reduced to a rule across the top. */
+body::before {
+  content: "";
+  display: block;
+  height: 4px;
+  background: linear-gradient(90deg, var(--navy) 0%, var(--crimson) 65%, var(--crimson-bright) 100%);
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  margin: -1px; padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* --- Top bar ------------------------------------------------------------ */
+
+.topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+
+.topbar-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.topbar h1 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--crimson-bright);
+}
+
+.topbar h1 span {
+  color: var(--heading);
+  font-weight: 600;
+}
+
+.topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.dirty-state {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.dirty-state[data-state="dirty"] {
+  color: var(--warn);
+  font-weight: 500;
+}
+
+/* --- Page --------------------------------------------------------------- */
+
+.page {
+  max-width: 860px;
+  margin: 0 auto;
+  padding: 32px 24px 64px;
+}
+
+.page-head {
+  margin-bottom: 24px;
+  padding-left: 16px;
+  border-left: 4px solid var(--crimson-bright);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-head-text { min-width: 0; }
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  /* Keeps the button level with the heading rather than the description
+     line below it. */
+  align-self: center;
+}
+
+.page-head h2 {
+  margin: 0;
+  font-size: 26px;
+  font-weight: 700;
+  color: var(--heading);
+  letter-spacing: -0.02em;
+}
+
+.page-head p {
+  margin: 2px 0 0;
+  color: var(--muted);
+}
+
+/* --- Banner ------------------------------------------------------------- */
+
+.banner {
+  margin: 0 0 24px;
+  padding: 12px 16px;
+  border-radius: var(--radius);
+  border: 1px solid;
+  font-size: 15px;
+}
+
+.banner[data-tone="ok"]    { background: var(--ok-bg);     border-color: var(--ok);     color: var(--ok); }
+.banner[data-tone="error"] { background: var(--danger-bg); border-color: var(--danger); color: var(--danger); }
+.banner[data-tone="warn"]  { background: var(--warn-bg);   border-color: var(--warn);   color: var(--warn); }
+
+.banner button { margin-left: 12px; }
+
+/* --- Fieldsets ---------------------------------------------------------- */
+
+.group {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  margin: 0 0 20px;
+}
+
+.group > legend {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px 0 0;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--crimson);
+}
+
+.group > legend::before {
+  content: "";
+  width: 3px;
+  height: 14px;
+  background: var(--crimson-bright);
+  border-radius: 2px;
+}
+
+/* --- Fields ------------------------------------------------------------- */
+
+.field { margin-bottom: 26px; }
+.field:last-child { margin-bottom: 0; }
+
+.field > label,
+.field > .label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.help {
+  display: block;
+  margin-top: 6px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.error {
+  margin: 6px 0 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--danger);
+}
+
+/* Listed by type rather than a bare `input` so checkboxes and buttons keep
+ * their native look. Add the type here when a new one appears, or it silently
+ * falls back to the browser's default box. */
+input[type="text"],
+input[type="url"],
+input[type="email"],
+input[type="tel"],
+input[type="password"],
+textarea,
+select {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  font: inherit;
+  font-size: 15px;
+}
+
+textarea { resize: vertical; }
+
+select { cursor: pointer; }
+
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible,
+button:focus-visible,
+summary:focus-visible {
+  outline: 2px solid var(--crimson);
+  outline-offset: 2px;
+}
+
+.field[data-invalid] input,
+.field[data-invalid] textarea,
+.field[data-invalid] select {
+  border-color: var(--danger);
+}
+
+/* --- Buttons ------------------------------------------------------------ */
+
+.btn {
+  min-height: 44px;
+  padding: 0 18px;
+  border-radius: var(--radius);
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.btn-primary {
+  background: var(--crimson);
+  border-color: var(--crimson);
+  color: #ffffff;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--crimson-hover);
+  border-color: var(--crimson-hover);
+}
+
+.btn-quiet {
+  background: var(--surface);
+  border-color: var(--border-strong);
+  color: var(--heading);
+  font-weight: 500;
+}
+
+.btn-quiet:hover:not(:disabled) {
+  background: var(--crimson-soft);
+  border-color: var(--crimson);
+  color: var(--crimson);
+}
+
+.btn-danger-quiet {
+  background: transparent;
+  border-color: transparent;
+  color: var(--danger);
+  font-weight: 500;
+}
+
+.btn-danger-quiet:hover:not(:disabled) { background: var(--danger-bg); }
+
+.btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* --- Chips -------------------------------------------------------------- */
+
+.chips {
+  list-style: none;
+  margin: 0 0 10px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+
+.chips:empty { margin-bottom: 0; }
+
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px 5px 5px 12px;
+  background: var(--crimson-soft);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  font-size: 14px;
+  color: var(--heading);
+}
+
+.chip-remove {
+  width: 24px;
+  height: 24px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 18px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chip-remove:hover { background: var(--danger-bg); color: var(--danger); }
+
+.chip-add {
+  display: flex;
+  gap: var(--gap);
+  align-items: center;
+}
+
+.chip-add input,
+.chip-add select { flex: 1; min-width: 0; }
+
+/* --- Rows (programs) ---------------------------------------------------- */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gap);
+  margin-bottom: 12px;
+}
+
+.rows:empty { margin-bottom: 0; }
+
+.row {
+  display: flex;
+  gap: var(--gap);
+  align-items: center;
+}
+
+/* Name, duration, delivery mode, Remove. The name carries the row, so it gets
+ * the width; the other two are short values. */
+.row .row-main { flex: 2 1 0; min-width: 0; }
+.row .row-duration { flex: 1 1 0; min-width: 0; }
+.row select { flex: 1 1 0; min-width: 0; }
+
+@media (max-width: 760px) {
+  .row {
+    flex-wrap: wrap;
+    padding-bottom: 12px;
+    border-bottom: 1px solid var(--border);
+  }
+  .row .row-main { flex: 1 1 100%; }
+  /* Duration and mode share a line below the name rather than each taking a
+   * full row, which would make four programs an very long scroll. */
+  .row .row-duration, .row select { flex: 1 1 calc(50% - var(--gap)); }
+}
+
+/* --- Tracks-by-branch panel --------------------------------------------- */
+
+.panel {
+  margin-top: 12px;
+  padding: 16px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.panel-title {
+  margin: 0 0 12px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.panel-title strong { color: var(--heading); }
+
+.custom {
+  margin-top: 12px;
+  font-size: 14px;
+}
+
+.custom summary {
+  cursor: pointer;
+  color: var(--crimson);
+  font-weight: 500;
+  padding: 4px 0;
+}
+
+.custom .chip-add { margin-top: 8px; }
+
+/* --- Sign-in page ------------------------------------------------------- */
+
+/* The banner across the top of every ITI page: navy on the left running into
+ * crimson on the right, over a faint network of lines. Reproduced here so the
+ * sign-in page belongs to the same site rather than floating on flat colour. */
+.signin-page {
+  display: grid;
+  place-items: center;
+  min-height: 100dvh;
+  padding: 32px 24px;
+  background-color: var(--navy);
+  background-image:
+    /* Light blooming off the crimson side, and a little depth in the navy
+     * corner. Soft shapes, so nothing in the backdrop competes with the card. */
+    radial-gradient(120% 90% at 88% 18%, rgba(255, 255, 255, 0.16) 0%, transparent 55%),
+    radial-gradient(90% 80% at 8% 92%, rgba(0, 0, 0, 0.32) 0%, transparent 60%),
+    /* One large mesh scaled to cover, never tiled: a repeating tile reads as
+     * wallpaper, which is exactly what this replaces. */
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1600 900' preserveAspectRatio='xMidYMid slice'><g fill='%23ffffff' fill-opacity='0.022'><path d='M404 710L722 678L470 900Z'/><path d='M854 0L1148 0L960 135Z'/><path d='M854 0L960 135L628 171Z'/><path d='M1354 366L1382 543L1171 509Z'/><path d='M199 778L256 900L0 900Z'/><path d='M959 322L1154 377L886 575Z'/><path d='M886 575L913 665L722 678Z'/><path d='M0 748L199 778L0 900Z'/><path d='M0 487L187 562L0 748Z'/></g><g fill='none' stroke='%23ffffff' stroke-opacity='0.055' stroke-width='1'><path d='M0 0L204 0L0 127ZM204 0L230 124L0 127ZM204 0L408 0L230 124ZM408 0L448 128L230 124ZM408 0L707 0L448 128ZM707 0L628 171L448 128ZM707 0L854 0L628 171ZM854 0L960 135L628 171ZM854 0L1148 0L960 135ZM1148 0L1104 195L960 135ZM1148 0L1353 0L1104 195ZM1353 0L1434 189L1104 195ZM1353 0L1600 0L1434 189ZM1600 0L1600 168L1434 189ZM0 127L230 124L0 417ZM230 124L165 403L0 417ZM230 124L448 128L165 403ZM448 128L428 317L165 403ZM448 128L628 171L428 317ZM628 171L632 337L428 317ZM628 171L960 135L632 337ZM960 135L959 322L632 337ZM960 135L1104 195L959 322ZM1104 195L1154 377L959 322ZM1104 195L1434 189L1154 377ZM1434 189L1354 366L1154 377ZM1434 189L1600 168L1354 366ZM1600 168L1600 308L1354 366ZM0 417L165 403L0 487ZM165 403L187 562L0 487ZM165 403L428 317L187 562ZM428 317L447 518L187 562ZM428 317L632 337L447 518ZM632 337L698 534L447 518ZM632 337L959 322L698 534ZM959 322L886 575L698 534ZM959 322L1154 377L886 575ZM1154 377L1171 509L886 575ZM1154 377L1354 366L1171 509ZM1354 366L1382 543L1171 509ZM1354 366L1600 308L1382 543ZM1600 308L1600 585L1382 543ZM0 487L187 562L0 748ZM187 562L199 778L0 748ZM187 562L447 518L199 778ZM447 518L404 710L199 778ZM447 518L698 534L404 710ZM698 534L722 678L404 710ZM698 534L886 575L722 678ZM886 575L913 665L722 678ZM886 575L1171 509L913 665ZM1171 509L1166 752L913 665ZM1171 509L1382 543L1166 752ZM1382 543L1382 765L1166 752ZM1382 543L1600 585L1382 765ZM1600 585L1600 698L1382 765ZM0 748L199 778L0 900ZM199 778L256 900L0 900ZM199 778L404 710L256 900ZM404 710L470 900L256 900ZM404 710L722 678L470 900ZM722 678L697 900L470 900ZM722 678L913 665L697 900ZM913 665L908 900L697 900ZM913 665L1166 752L908 900ZM1166 752L1190 900L908 900ZM1166 752L1382 765L1190 900ZM1382 765L1434 900L1190 900ZM1382 765L1600 698L1434 900ZM1600 698L1600 900L1434 900Z'/></g><g fill='%23ffffff' fill-opacity='0.10'><circle cx='230' cy='124' r='2.5'/><circle cx='448' cy='128' r='2.5'/><circle cx='628' cy='171' r='2.5'/><circle cx='960' cy='135' r='2.5'/><circle cx='1104' cy='195' r='2.5'/><circle cx='1434' cy='189' r='2.5'/><circle cx='165' cy='403' r='2.5'/><circle cx='428' cy='317' r='2.5'/><circle cx='632' cy='337' r='2.5'/><circle cx='959' cy='322' r='2.5'/><circle cx='1154' cy='377' r='2.5'/><circle cx='1354' cy='366' r='2.5'/><circle cx='187' cy='562' r='2.5'/><circle cx='447' cy='518' r='2.5'/><circle cx='698' cy='534' r='2.5'/><circle cx='886' cy='575' r='2.5'/><circle cx='1171' cy='509' r='2.5'/><circle cx='1382' cy='543' r='2.5'/><circle cx='199' cy='778' r='2.5'/><circle cx='404' cy='710' r='2.5'/><circle cx='722' cy='678' r='2.5'/><circle cx='913' cy='665' r='2.5'/><circle cx='1166' cy='752' r='2.5'/><circle cx='1382' cy='765' r='2.5'/></g></svg>"),
+    linear-gradient(115deg, var(--navy) 0%, #2b1c33 34%, var(--crimson-hover) 72%, var(--crimson-bright) 100%);
+  background-size: cover, cover, cover, cover;
+  background-repeat: no-repeat;
+  background-position: center;
+}
+
+.signin {
+  width: 100%;
+  max-width: 420px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 36px;
+  /* Deep enough to lift the card off a dark, busy ground. */
+  box-shadow: 0 24px 60px rgba(8, 14, 28, 0.45);
+}
+
+.signin-head {
+  padding-left: 16px;
+  border-left: 4px solid var(--crimson-bright);
+  margin-bottom: 28px;
+}
+
+.signin-head h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--crimson-bright);
+}
+
+.signin-head h1 span { color: var(--heading); font-weight: 600; }
+
+.signin-head p {
+  margin: 6px 0 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+.signin .field { margin-bottom: 20px; }
+
+.signin .btn-primary {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.signin .banner { margin-bottom: 20px; }
+
+/* Sits under the card, on the gradient rather than on the card. */
+.signin-note {
+  margin: 18px 0 0;
+  text-align: center;
+  font-size: 13px;
+  color: rgba(255, 255, 255, 0.72);
+}
+
+/* --- Signed-in identity in the top bar ---------------------------------- */
+
+.who {
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.who strong {
+  color: var(--heading);
+  font-weight: 600;
+}
+
+/* --- Switching between the two pages ------------------------------------ */
+
+.page-switch {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+
+.page-switch a {
+  padding: 4px 10px;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.page-switch a:hover { color: var(--heading); }
+
+.page-switch a[aria-current="page"] {
+  background: var(--surface);
+  color: var(--crimson);
+  box-shadow: 0 1px 2px rgba(22, 32, 58, 0.12);
+}
+
+.page-switch a:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+}
+
+/* --- Offered tracks ------------------------------------------------------ */
+
+.upload-note { margin: 0 0 20px; }
+
+.scopes {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.scope + .scope { border-top: 1px solid var(--border-strong); }
+
+.scope-heading { margin: 0; font-size: inherit; font-weight: inherit; }
+
+/* Collapsed: a quiet grey bar. Open: the site's navy, which is what marks
+   which scope you are actually looking at. */
+.scope-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  background: var(--surface-sunken);
+  border: 0;
+  font: inherit;
+  font-weight: 700;
+  color: var(--heading);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.scope-toggle:hover { background: #e7e9f0; }
+
+.scope.is-open .scope-toggle,
+.scope.is-open .scope-toggle:hover {
+  background: var(--navy);
+  color: #ffffff;
+}
+
+.scope-toggle:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: -2px;
+}
+
+.scope-count {
+  margin-left: auto;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.scope.is-open .scope-count { color: rgba(255, 255, 255, 0.7); }
+
+.chevron {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  transition: transform 0.15s ease;
+}
+
+.scope.is-open .chevron { transform: rotate(180deg); }
+
+.scope-body {
+  background: var(--surface);
+  padding: 18px;
+}
+
+/* Two columns, as the reference has, collapsing to one when there is no room
+   for a track name and its Import button side by side. */
+.track-grid {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 24px;
+}
+
+@media (max-width: 760px) {
+  .track-grid { grid-template-columns: 1fr; }
+}
+
+.track {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 4px;
+  min-width: 0;
+}
+
+/* The concentric red ring the site uses to mark each track. */
+.track-bullet {
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--crimson-bright);
+  box-shadow: inset 0 0 0 2px var(--surface), inset 0 0 0 5px var(--crimson-bright);
+}
+
+.track-main {
+  min-width: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.track-name {
+  font-weight: 600;
+  color: var(--heading);
+}
+
+.track-id {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.track-doc {
+  flex-basis: 100%;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+/* Sits after the status line, in the action colour rather than the status
+   tone, so it reads as something to click whether the upload worked or not. */
+.track-view {
+  white-space: nowrap;
+  color: var(--crimson);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.track-view:hover { color: var(--crimson-hover); }
+
+.track-view:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 2px;
+  border-radius: 2px;
+}
+
+.track-doc[data-tone="muted"] { color: var(--muted); }
+.track-doc[data-tone="ok"]    { color: var(--ok); }
+.track-doc[data-tone="error"] { color: var(--danger); }
+.track-doc[data-tone="busy"]  { color: var(--warn); }
+
+.track-import {
+  margin-left: auto;
+  flex: none;
+  cursor: pointer;
+  /* The label is a flex item, so its own text needs centring: as a block it
+     would sit on the baseline and drift once .track-main wraps to two lines
+     and makes the row taller. align-self keeps the button beside the track
+     name rather than centred against the taller wrapped block. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
+}
+
+/* The control is the hidden <input>, so the focus ring has to be drawn by the
+   label that stands in for it. */
+.track-import:focus-within {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+}
+
+.track-import.is-disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  * { transition: none !important; animation: none !important; }
+}

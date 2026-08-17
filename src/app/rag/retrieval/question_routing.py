@@ -15,7 +15,17 @@ from app.rag.retrieval.pgvector import PgVectorRetriever
 # ranking. Keys are section names as stored in chunk_metadata["section"].
 SECTION_KEYWORDS: dict[str, list[str]] = {
     "Certifications": ["deliverable", "certificat", "kpi"],
-    "Program Content": ["curriculum", "syllabus", "course", "subject"],
+    "Program Total Courses and Content": [
+        "curriculum",
+        "syllabus",
+        "course",
+        "courses",
+        "subject",
+        "what will i study",
+        "what will i learn",
+        "study plan",
+        "topics",
+    ],
     "Job Profiles": ["job profile", "job title", "career", "role after", "work as"],
     "Where Graduates Work": ["where graduates work", "employer", "hire", "companies"],
     "Selection Process": ["selection process", "interview", "exam", "admission"],

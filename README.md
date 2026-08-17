@@ -37,7 +37,7 @@ What each one does:
 4. **`uv run alembic upgrade head`** — creates the tables in the database.
    Run it again any time someone adds a new migration.(so db will always be up to date)
 5. **`uv run pytest`** — runs the tests to confirm it all works. You should see
-   95 passing.
+   321 passing.
 
 Useful afterwards:
 
@@ -97,6 +97,101 @@ uv run alembic history             # every migration, in order
   Run `cp .env.example .env`.(make sure every variable is set)
 - **Port 5433 is already in use** — change `POSTGRES_PORT` in `.env`, and
   update the port in `DATABASE_URL` to match.(can be any empty local port)
+
+## Admin panel
+
+It runs as its own server, separate from the chat app — so the admin endpoints
+are never exposed on the same port as the public webhooks:
+
+```bash
+uv run uvicorn app.admin_panel.server:app --app-dir src --host 127.0.0.1 --port 8050
+```
+
+Then open **http://localhost:8050** for the editing UI: the fields grouped into
+sections, chip editors for the list fields, and a nested editor for
+tracks-by-branch.
+
+### Signing in
+
+The panel is closed to everyone who has not signed in — the page as well as the
+data, so an unauthenticated visitor gets the sign-in form rather than a broken
+editor. Two things are needed before it will let anyone in.
+
+**1. A session secret.** `ADMIN_SESSION_SECRET` in `.env` signs the session
+cookie. The server refuses to start without it and tells you how to generate
+one; there is no default, because a default in a public repo would let anyone
+forge a session. Changing it signs everyone out.
+
+**2. An account.** Admins live in the `admin_users` table, one row per person,
+so accounts can be added and revoked without a redeploy. Create the first one:
+
+```bash
+uv run python scripts/admin_user.py add --email you@iti.gov.eg --name "Your Name"
+```
+
+It asks for a password (minimum 8 characters) and stores only a scrypt hash.
+The same script also has `list`, `password`, `disable` and `enable`.
+
+Sessions last 8 hours of inactivity. Six wrong passwords lock an account for
+15 minutes, so the short password minimum is not an open door.
+
+The UI is plain HTML, CSS and JavaScript in `src/app/admin_panel/static/`, served
+by this same app. There is no build step and no Node — edit a file and refresh.
+
+**http://localhost:8050/docs** still works and is the quicker route for a
+one-off change or for seeing the raw request and response.
+
+| Method | Path | What it does |
+| --- | --- | --- |
+| `GET` | `/admin/info` | current values |
+| `GET` | `/admin/info/preview` | how they render into the prompt |
+| `POST` | `/admin/info` | update only the fields you send |
+
+Updates are always partial: send the fields you changed and the rest keep their
+values. A form only has to submit what the user actually edited.
+
+All of them require a session, so curl has to sign in first and keep the cookie:
+
+```bash
+curl -s -c jar -X POST localhost:8050/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"email":"you@iti.gov.eg","password":"..."}'
+```
+
+Then pass `-b jar` on every call below. Without it they answer `401`.
+
+```bash
+# see what is set
+curl -s -b jar localhost:8050/admin/info | python3 -m json.tool
+
+# change a few fields, leave the rest alone
+curl -b jar -X POST localhost:8050/admin/info \
+  -H 'Content-Type: application/json' \
+  -d '{"founded":"1993","admission_starts":"Second half of July"}'
+
+# which branch runs which tracks
+curl -b jar -X POST localhost:8050/admin/info \
+  -H 'Content-Type: application/json' \
+  -d '{"branch_tracks":[{"branch":"Smart Village","tracks":["AI and Machine Learning","Data Science"]},{"branch":"Assiut","tracks":["Java Enterprise"]}]}'
+```
+
+**Changes apply on the next restart.** The prompt is loaded once at import, so
+the running bot keeps the old text until the app is started again — the response
+says `"applies": "on next restart"` as a reminder.
+
+Fields: `about`, `mission`, `affiliation`, `founded`, `programs`, `funding`,
+`eligibility`, `branches`, `branch_tracks`, `admission_starts`,
+`admission_ends`, `program_starts`, `application_portal`, `website`,
+`contact_email`, `contact_phone`, `social_links`. All optional — unset ones are
+skipped rather than printed as blanks.
+
+Each entry in `programs` is `{"name": ..., "duration": ..., "delivery_mode": ...}`,
+with only the name required. Duration and delivery mode belong to the program
+rather than to ITI as a whole, because they differ per program.
+
+> The panel is served over plain HTTP with the session cookie's `Secure` flag
+> off, so it works on `localhost`. Put it behind HTTPS and set `https_only=True`
+> in `server.py` before exposing it beyond your own machine.
 
 ## Database
 

@@ -50,6 +50,44 @@ class UserTable(Base):
     )
 
 
+class AdminUserTable(Base):
+    """Someone allowed to edit what the assistant says about ITI.
+
+    Deliberately unrelated to UserTable. Those are applicants: identified by a
+    national id, never signed in, and created by the bot. An admin is staff,
+    identified by an email and a password. There is no foreign key and no
+    relationship between the two, because one is never the other.
+    """
+
+    __tablename__ = "admin_users"
+    # Named explicitly for the same reason UserTable names its constraint: left
+    # to Postgres, create_all and the migration would disagree on the name.
+    __table_args__ = (UniqueConstraint("email", name="uq_admin_users_email"),)
+
+    admin_id: Mapped[int] = mapped_column(primary_key=True)
+
+    # Stored lower-cased and stripped, so a login cannot miss by capitalisation.
+    email: Mapped[str] = mapped_column(String(255), index=True)
+    name: Mapped[str] = mapped_column(String(100))
+
+    # scrypt, as "scrypt$n$r$p$salt$hash". The algorithm and its parameters are
+    # part of the value, so they can change later without a migration: an old
+    # hash still says how to check it, and the next login can rewrite it.
+    password_hash: Mapped[str] = mapped_column(String(255))
+
+    # Deactivated rather than deleted. The change log names whoever made an
+    # edit, and that name has to keep resolving after they leave.
+    is_active: Mapped[bool] = mapped_column(default=True, server_default="true")
+
+    # Lockout counters live here rather than in memory so they survive a
+    # restart, and so a second process cannot be used to sidestep them.
+    failed_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
+
+
 class TicketTable(Base):
     __tablename__ = "tickets"
 

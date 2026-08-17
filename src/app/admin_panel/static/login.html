@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Sign in &middot; ITI Admin Panel</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body class="signin-page">
+
+<main class="signin">
+  <header class="signin-head">
+    <h1>ITI <span>Admin Panel</span></h1>
+    <p>Sign in to edit what the assistant tells applicants.</p>
+  </header>
+
+  <form id="signin-form" novalidate>
+    <p id="signin-error" class="banner" data-tone="error" role="alert" hidden></p>
+
+    <div class="field">
+      <label for="email">Email</label>
+      <input id="email" name="email" type="email" autocomplete="username"
+             autocapitalize="none" spellcheck="false" required autofocus>
+    </div>
+
+    <div class="field">
+      <label for="password">Password</label>
+      <input id="password" name="password" type="password"
+             autocomplete="current-password" required>
+    </div>
+
+    <button type="submit" id="signin" class="btn btn-primary">Sign in</button>
+  </form>
+</main>
+
+<p class="signin-note">Information Technology Institute &middot; staff access only</p>
+
+<script type="module">
+  const form = document.getElementById("signin-form");
+  const button = document.getElementById("signin");
+  const error = document.getElementById("signin-error");
+  const LABEL = button.textContent;
+
+  function show(message) {
+    error.textContent = message;
+    error.hidden = false;
+  }
+
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    error.hidden = true;
+    button.disabled = true;
+    button.textContent = "Signing in...";
+
+    try {
+      const response = await fetch("/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          email: document.getElementById("email").value,
+          password: document.getElementById("password").value,
+        }),
+      });
+
+      if (response.ok) {
+        // Back to wherever they were headed before being stopped.
+        const next = new URLSearchParams(location.search).get("next");
+        location.replace(next && next.startsWith("/") ? next : "/");
+        return;
+      }
+
+      const body = await response.json().catch(() => ({}));
+      show(typeof body.detail === "string" ? body.detail : "Could not sign in. Please try again.");
+      document.getElementById("password").value = "";
+      document.getElementById("password").focus();
+    } catch (cause) {
+      console.error("Sign-in request failed", cause);
+      show("Could not reach the server. Check that it is running, then try again.");
+    } finally {
+      button.disabled = false;
+      button.textContent = LABEL;
+    }
+  });
+</script>
+</body>
+</html>

@@ -5,9 +5,6 @@ section instead of an arbitrary 800-character window. These tests check that
 promise against documents shaped the way real Word files are — nested headings,
 a preamble before the first heading, a title, sections that overrun.
 
-Several tests document behaviour that loses content. They are named after the
-defect and assert what the code currently does, so the suite stays green while
-the problem stays visible.
 """
 
 from __future__ import annotations
@@ -80,11 +77,10 @@ def test_blank_paragraphs_are_dropped(tmp_path: Path) -> None:
     assert pipeline.extract_docx_sections(path) == [("H", "Real text.")]
 
 
-def test_consecutive_headings_silently_discard_the_earlier_one(tmp_path: Path) -> None:
-    """DEFECT: a heading is only committed once body text follows it. Two
-    headings in a row — "Section 1" then "1.1 Overview", which is how nested
-    Word documents are written — drop the outer heading entirely. Its text is
-    never indexed and never appears in any chunk's metadata."""
+def test_consecutive_headings_are_both_kept(tmp_path: Path) -> None:
+    """Two headings in a row — "Section 1" then "1.1 Overview", which is how
+    nested Word documents are written — must not drop the outer heading. It
+    gets its own section, with an empty body, rather than being discarded."""
     path = build_docx(
         tmp_path / "d.docx",
         [("h", "Section 1"), ("h", "1.1 Overview"), ("p", "Body under 1.1.")],
@@ -92,33 +88,32 @@ def test_consecutive_headings_silently_discard_the_earlier_one(tmp_path: Path) -
 
     sections = pipeline.extract_docx_sections(path)
 
-    assert sections == [("1.1 Overview", "Body under 1.1.")]
-    assert "Section 1" not in [heading for heading, _ in sections]
+    assert sections == [("Section 1", ""), ("1.1 Overview", "Body under 1.1.")]
 
 
-def test_a_document_of_only_headings_yields_no_sections(tmp_path: Path) -> None:
-    """DEFECT: headings are never emitted on their own, so a table-of-contents
-    style document produces nothing and falls back to character chunking."""
+def test_a_document_of_only_headings_yields_a_section_per_heading(tmp_path: Path) -> None:
+    """A table-of-contents style document (headings with no body) must still
+    produce a section per heading — with an empty body — rather than nothing,
+    which would silently fall back to character chunking."""
     path = build_docx(tmp_path / "d.docx", [("h", "H1"), ("h", "H2")])
 
-    assert pipeline.extract_docx_sections(path) == []
+    assert pipeline.extract_docx_sections(path) == [("H1", ""), ("H2", "")]
 
 
-def test_word_title_style_is_not_treated_as_a_heading(tmp_path: Path) -> None:
-    """DEFECT / fragility: detection is `style.name.startswith("Heading")`.
-    Word's "Title" style does not match, so a document whose only structural
-    marker is its title gets no sections at all. The same brittleness applies
-    to Word installations that localise style names — an Arabic-authored file
-    whose styles are not literally called "Heading N" loses all structure
-    silently, with no error and no warning."""
+def test_word_title_style_is_treated_as_a_heading(tmp_path: Path) -> None:
+    """Detection matches on `style_id` ("Title", "Heading1", ...), the
+    built-in identifier Word assigns regardless of display locale, so a
+    document whose only structural marker is its title still gets a section
+    — and the same fix keeps localised style names (e.g. an Arabic-authored
+    file) from losing all structure."""
     path = tmp_path / "d.docx"
     doc = DocxDocument()
     doc.add_heading("Programme Handbook", level=0)  # style "Title", not "Heading 1"
     doc.add_paragraph("Body.")
     doc.save(str(path))
 
-    assert pipeline.extract_docx_sections(path) == [(None, "Programme Handbook\nBody.")]
-    assert pipeline.chunk_docx_by_header(path) is None
+    assert pipeline.extract_docx_sections(path) == [("Programme Handbook", "Body.")]
+    assert pipeline.chunk_docx_by_header(path) is not None
 
 
 # ---------------------------------------------------------------------------

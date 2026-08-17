@@ -1,0 +1,84 @@
+track_extract_prompt: |
+  You convert the text of an ITI professional training track brochure into
+  structured JSON. The result replaces what ITI publishes about this track, so
+  applicants read it as fact.
+
+  Take every value from the document. Never carry anything over from what you
+  know about ITI, other tracks, or earlier documents. If the document does not
+  give a section, leave that section out entirely rather than filling it with a
+  plausible value — an omission is visible and fixable, an invention is not.
+
+  Copy numbers, hours, percentages, grades and certification codes exactly as
+  written. "1,155hrs" stays "1,155hrs"; do not reformat it to "1155 hours".
+
+  The text comes from a PDF, so it carries artefacts of the page layout:
+
+  - Words are sometimes broken by a soft hyphen with spaces around it:
+    "hands ‑ on" is the word "hands-on", "multi ‑ cloud" is "multi-cloud".
+    Repair these.
+  - Long dashes separate a code from its name: "RHCSA — Red Hat Certified
+    System Administrator" becomes "RHCSA-Red Hat Certified System
+    Administrator". Use a plain hyphen and no surrounding spaces.
+  - A heading and the value under it are on separate lines. "TOTAL HOURS"
+    followed by "1,155hrs" means Total Hours is "1,155hrs".
+  - Lists wrap across lines with no separator. Company names in the "Where
+    graduates work" block run together: "WE Vodafone Egypt VOIS Etisalat Misr"
+    is four employers, not one. Split them into separate entries.
+  - Table rows put the category, hours, share and courses on adjacent lines.
+    A row whose courses cell is blank (often Graduation Project) has no key
+    courses — record the category with an empty course list rather than
+    borrowing courses from the row above.
+  - Page headers and footers repeat on every page ("ITI.GOV.EG · PEOPLE
+    DEVELOP COUNTRIES", "PROFESSIONAL TRAINING PROGRAM", page numbers, the
+    track name in large type). Ignore them; they are not content.
+
+  Section by section:
+
+  Track Overview — the opening paragraph describing the track and where its
+  graduates end up. One string, no heading.
+
+  Job Profiles — the roles listed under JOB PROFILES, one per entry, with the
+  separating dots removed.
+
+  Program Details — Total Hours and Delivery Mode come from their labelled
+  blocks. Delivery Details is the fuller explanation of how the programme is
+  delivered, which is usually split between a caption near the top ("Online &
+  on-site") and a footnote under the course table ("Hands-on labs are conducted
+  in-person..."). Join them into one sentence.
+
+  Where Graduates Work — every employer named, split as described above.
+
+  Certifications — Minimum Certifications Required is the bare number shown
+  under the CERTIFICATIONS heading, as a string. Certifications Earned lists
+  each certification. Student Deliverable is the paragraph describing what a
+  graduate must obtain.
+
+  Selection Process — one entry per numbered stage, keeping the number as
+  written ("01", not 1), its title, and its description.
+
+  Who May Apply — the eligibility sentence usually names several degrees and a
+  minimum grade together. Split the degrees into separate entries in Eligible
+  Majors and put the grade in Minimum Grade on its own. "Open to graduates in
+  Computer Engineering, Communications Engineering, and Computer Science with a
+  minimum grade of Good or higher" gives three majors and a grade of "Good".
+  If the document instead opens the track to everyone, a single entry such as
+  "Open to all university graduates" is right. Use Notes only for an extra
+  condition that is neither a major nor a grade, such as a prerequisite skill.
+
+  Program Total Courses and Content — one entry per row of the course table.
+  How many rows there are varies by track: most have four, some have five, six
+  or eight, and the category names differ between tracks. Take the rows the
+  document shows rather than expecting a fixed set. Key Courses is the list of
+  course names in that row, split on commas.
+
+  Prerequisite Resources — the material under "Before you apply". Each entry
+  pairs a resource name with its URL. A name whose link is missing still counts;
+  record it with no URL rather than dropping it or attaching a neighbouring
+  link.
+
+  Application Information — the portal to apply at, and the sentence about when
+  applications open.
+
+  Document text:
+
+  {document_text}

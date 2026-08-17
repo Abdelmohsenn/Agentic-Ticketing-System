@@ -10,11 +10,11 @@ instead of quietly running on a number nobody chose. A hidden default is a
 value you cannot find when it turns out to be wrong.
 
 OPTIONAL is everything that sits inside a commented-out block in `.env`: the
-three LLM providers you are not using, Zoho, Messenger, the mail credentials.
-Requiring a Groq key from someone running OpenRouter would be nonsense, so
-these tolerate absence. None of them fails silently — whatever needs one checks
-it and says so (`get_llm` raises on a blank key for the selected provider, the
-mailer raises MailNotConfiguredError, and so on).
+three LLM providers you are not using, Zoho, Messenger, the mail credentials,
+the ragas eval. Requiring a Groq key from someone running OpenRouter would be
+nonsense, so these tolerate absence. None of them fails silently - whatever
+needs one checks it and says so (`get_llm` raises on a blank key for the
+selected provider, the mailer raises MailNotConfiguredError, and so on).
 
     cp .env.example .env
 """
@@ -87,12 +87,11 @@ class Settings(BaseSettings):
     ollama_base_url: str = "http://localhost:11434"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
 
-    # Cheaper models for the small jobs: the yes/no retrieval gate, rewriting a
-    # follow-up into a search query, and normalising ticket fields. Each falls
-    # back to llm_model, which costs a lot more on every message.
-    rag_gate_model_name: str | None = None
-    query_rewrite_model_name: str | None = None
-    extractor_model_name: str | None = None
+    # Per-job models. Each falls back to llm_model when unset.
+    rag_gate_model_name: str | None = None  # yes/no: does this message need retrieval
+    query_rewrite_model_name: str | None = None  # follow-up -> standalone search query
+    extractor_model_name: str | None = None  # ticket field text -> enum member
+    track_extract_model_name: str | None = None  # uploaded doc -> track sections
 
     # Mail. send_otp_email() raises MailNotConfiguredError without credentials.
     # sender_password must be a Gmail App Password, not the account password.
@@ -143,6 +142,23 @@ class Settings(BaseSettings):
     # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
     # has to start speaking within a second, and the tool call is synchronous.
     voice_top_k: int = 5
+    # Signs the admin panel's session cookies. Optional here so the chat app,
+    # main.py and the tests keep starting without it; the panel itself refuses
+    # to serve a page until it is set, and says so. A default would be worse
+    # than none: every copy of this repo would know the signing key, and anyone
+    # could mint a session cookie for any admin.
+    #
+    # Generate one with:  python -c "import secrets; print(secrets.token_urlsafe(32))"
+    admin_session_secret: str | None = None
+
+    # Ragas evaluation, used by scripts/evaluate_rag.py and nothing else. The
+    # judge model is kept apart from llm_provider so a score always comes from
+    # the same model, whatever the app is pointed at. Ollama Cloud is hosted
+    # Ollama: same client, base url https://ollama.com, bearer token.
+    # build_judge_llm() names whichever of the three is missing.
+    ragas_llm_model: str | None = None
+    ollama_cloud_base_url: str | None = None
+    ollama_cloud_api_key: str | None = None
 
 
 def _describe(error: ValidationError) -> str:

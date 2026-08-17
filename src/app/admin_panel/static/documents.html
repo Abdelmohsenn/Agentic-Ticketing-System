@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Knowledge Documents</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner">
+    <h1>ITI <span>Admin Panel</span></h1>
+
+    <nav class="page-switch" aria-label="Sections">
+      <a href="/">Institute information</a>
+      <a href="/documents" aria-current="page">Knowledge documents</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="who" class="who"></span>
+      <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<div class="page">
+
+  <div class="page-head">
+    <h2>Offered Tracks</h2>
+    <p>The following tracks are available through the program.</p>
+  </div>
+
+  <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>
+
+  <p class="hint upload-note">
+    Uploading a brochure replaces that track in the knowledge base. PDF only,
+    up to 10&nbsp;MB. The assistant uses the new text once the knowledge base
+    is re-ingested.
+  </p>
+
+  <div id="scopes" class="scopes"></div>
+
+</div>
+
+<!--
+  One scope. The header is a button rather than a link or a bare div so it is
+  reachable by keyboard and announces its own open/closed state.
+-->
+<template id="tpl-scope">
+  <section class="scope">
+    <h3 class="scope-heading">
+      <button type="button" class="scope-toggle" aria-expanded="false">
+        <span data-scope-name></span>
+        <span class="scope-count" data-scope-count></span>
+        <svg class="chevron" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+          <path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" stroke-width="2"
+                stroke-linecap="round" stroke-linejoin="round"></path>
+        </svg>
+      </button>
+    </h3>
+    <div class="scope-body" data-scope-body hidden>
+      <ul class="track-grid" data-tracks></ul>
+    </div>
+  </section>
+</template>
+
+<template id="tpl-track">
+  <li class="track">
+    <span class="track-bullet" aria-hidden="true"></span>
+
+    <div class="track-main">
+      <span class="track-name" data-track-name></span>
+      <!-- <span class="track-id" data-track-id></span> -->
+      <span class="track-doc" data-track-doc></span>
+    </div>
+
+    <!--
+      The file input is the real control; the button is its label. A bare
+      <input type="file"> cannot be styled, and its "No file chosen" text would
+      contradict what we show once a document exists.
+    -->
+    <label class="btn btn-quiet track-import">
+      <span data-import-label>Import</span>
+      <input type="file" accept="application/pdf,.pdf" data-track-file hidden>
+    </label>
+  </li>
+</template>
+
+<script type="module" src="/js/documents.js"></script>
+</body>
+</html>
