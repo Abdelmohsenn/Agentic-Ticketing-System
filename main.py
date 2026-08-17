@@ -15,6 +15,7 @@ from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
 from app.rag.ingestion.pipeline import ingest_directory
+from app.core.config import get_settings
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 
@@ -161,7 +162,7 @@ async def answer_question(question: str) -> str:
         # A single (track, section) pair only ever has 1-2 chunks; a track
         # with no section match has ~9-10 total, and 32 was previously
         # returning every chunk in the whole KB when neither matched.
-        top_k = 5 if section else 12
+        top_k = get_settings().top_k or 20
         results = await retriever.search_hybrid(
             query_vec, question, top_k=top_k, filters=filters or None
         )

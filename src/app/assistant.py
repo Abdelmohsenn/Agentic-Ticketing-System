@@ -73,11 +73,30 @@ class ITI_Assistant:
                 query_vec, question, top_k=top_k, filters=filters or None
             )
 
-            # A filter that matches nothing must not leave the user with no
-            # context at all — fall back to the unscoped search.
-            if not results and filters:
-                logger.info("No chunks matched filters %s; retrying unscoped", filters)
-                results = await retriever.search_hybrid(query_vec, question, top_k=top_k)
+            # The filters are a ranking aid, not a quota. A track and section
+            # together only ever match a handful of chunks -- "Cyber Security"
+            # plus "Certifications" is two in the whole store -- so scoping
+            # alone returns far fewer than top_k. Widen in steps until there
+            # are enough: drop the section first, keeping the track, then drop
+            # the filters entirely. Earlier, more precisely scoped results keep
+            # their position at the front; later passes only top up the tail.
+            if len(results) < top_k:
+                widened = [f for f in ({"track": filters["track"]} if "track" in filters else None, None)
+                           if f != filters]
+                for fallback in widened:
+                    if len(results) >= top_k:
+                        break
+                    logger.info(
+                        "Only %d chunk(s) under %s; widening to %s",
+                        len(results),
+                        filters or "no filter",
+                        fallback or "no filter",
+                    )
+                    seen = {r.chunk_id for r in results}
+                    extra = await retriever.search_hybrid(
+                        query_vec, question, top_k=top_k, filters=fallback
+                    )
+                    results += [r for r in extra if r.chunk_id not in seen][: top_k - len(results)]
 
         if not results:
             return ""
