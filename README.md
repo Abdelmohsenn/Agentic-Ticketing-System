@@ -60,9 +60,20 @@ uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with ht
 ```
 
 ## how to run voice channel
+
+Its own app, not `app.web`. That one only has the Messenger webhook, so
+`/voice` 404s there.
+
+```bash
+uv run uvicorn app.channels.voice.server:app --reload
 ```
-uv run uvicorn app.web:app --reload
-```
+
+Then open http://localhost:8000/voice and click Start call. Use headphones, or
+the model hears itself through your speakers and interrupts its own sentence.
+
+Needs `GEMINI_API_KEY` in `.env` and Postgres up, since the one tool it has
+searches the knowledge base.
+
 ### Exposing it publicly (Cloudflare tunnel)
 
 ```bash
