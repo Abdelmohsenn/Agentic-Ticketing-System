@@ -50,19 +50,19 @@ services:
       postgres:
         condition: service_healthy
 
-  ollama:
-    image: ${OLLAMA_IMAGE}
-    container_name: ${OLLAMA_CONTAINER_NAME}
-    restart: unless-stopped
-    ports:
-      - "${OLLAMA_PORT}:11434"
-    volumes:
-      - ${OLLAMA_DATA_DIR}:/root/.ollama
-      - ./entrypoint.sh:/entrypoint.sh
-    environment:
-      - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE}
-      - OLLAMA_MODEL=${OLLAMA_MODEL}
-    entrypoint: ["/bin/sh", "/entrypoint.sh"]
+  # ollama:
+  #   image: ${OLLAMA_IMAGE}
+  #   container_name: ${OLLAMA_CONTAINER_NAME}
+  #   restart: unless-stopped
+  #   ports:
+  #     - "${OLLAMA_PORT}:11434"
+  #   volumes:
+  #     - ${OLLAMA_DATA_DIR}:/root/.ollama
+  #     - ./entrypoint.sh:/entrypoint.sh
+  #   environment:
+  #     - OLLAMA_KEEP_ALIVE=${OLLAMA_KEEP_ALIVE}
+  #     - OLLAMA_MODEL=${OLLAMA_MODEL}
+  #   entrypoint: ["/bin/sh", "/entrypoint.sh"]
 
 
 volumes:
