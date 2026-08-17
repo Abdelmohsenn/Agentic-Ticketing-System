@@ -131,6 +131,23 @@ body::before {
   margin-bottom: 24px;
   padding-left: 16px;
   border-left: 4px solid var(--crimson-bright);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.page-head-text { min-width: 0; }
+
+.page-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: none;
+  /* Keeps the button level with the heading rather than the description
+     line below it. */
+  align-self: center;
 }
 
 .page-head h2 {
@@ -534,9 +551,9 @@ summary:focus-visible {
 }
 
 .page-switch a {
-  padding: 6px 14px;
+  padding: 4px 10px;
   border-radius: 4px;
-  font-size: 14px;
+  font-size: 12px;
   font-weight: 600;
   color: var(--muted);
   text-decoration: none;
@@ -709,6 +726,14 @@ summary:focus-visible {
   margin-left: auto;
   flex: none;
   cursor: pointer;
+  /* The label is a flex item, so its own text needs centring: as a block it
+     would sit on the baseline and drift once .track-main wraps to two lines
+     and makes the row taller. align-self keeps the button beside the track
+     name rather than centred against the taller wrapped block. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  align-self: center;
 }
 
 /* The control is the hidden <input>, so the focus ring has to be drawn by the

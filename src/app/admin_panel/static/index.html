@@ -22,8 +22,6 @@
     <div class="topbar-actions">
       <span id="who" class="who"></span>
       <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
-      <span id="dirty-state" class="dirty-state" role="status" aria-live="polite"></span>
-      <button type="submit" form="info-form" id="save" class="btn btn-primary" disabled>Save changes</button>
     </div>
   </div>
 </header>
@@ -31,8 +29,17 @@
 <div class="page">
 
   <div class="page-head">
-    <h2>Institute information</h2>
-    <p>What the assistant tells applicants about ITI.</p>
+    <div class="page-head-text">
+      <h2>Institute information</h2>
+      <p>What the assistant tells applicants about ITI.</p>
+    </div>
+
+    <!-- The button stays outside the form it submits; `form="info-form"`
+         is what connects them, so it can sit here beside the heading. -->
+    <div class="page-head-actions">
+      <span id="dirty-state" class="dirty-state" role="status" aria-live="polite"></span>
+      <button type="submit" form="info-form" id="save" class="btn btn-primary" disabled>Save changes</button>
+    </div>
   </div>
 
   <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>

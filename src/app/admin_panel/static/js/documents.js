@@ -152,7 +152,7 @@ function buildTrack(row) {
   const trackEl = trackTemplate.content.firstElementChild.cloneNode(true);
 
   trackEl.querySelector("[data-track-name]").textContent = row.track;
-  trackEl.querySelector("[data-track-id]").textContent = `#${row.track_id}`;
+  // trackEl.querySelector("[data-track-id]").textContent = `#${row.track_id}`;
 
   const input = trackEl.querySelector("[data-track-file]");
   input.addEventListener("change", () => {
