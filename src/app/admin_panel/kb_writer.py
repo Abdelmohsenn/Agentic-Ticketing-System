@@ -210,6 +210,67 @@ def replace_track(track_id: int, sections: dict, path: Path | None = None) -> di
     return summary
 
 
+def rename_track(track_id: int, new_name: str, path: Path | None = None) -> dict:
+    """Change a track's name, keeping its ID, its scope and its content.
+
+    The name is a key in the Scope mapping, so renaming means rebuilding that
+    scope's dict rather than assigning to a field. It is rebuilt in order so
+    the track keeps its position, and with it the correspondence between
+    Track_ID and where the track sits in the file.
+    """
+    path = path or KB_PATH
+    new_name = new_name.strip()
+    if not new_name:
+        raise KbError("A track name cannot be empty.")
+
+    data = load_kb(path)
+    folder, old_name, track = find_track(data, track_id)
+
+    if new_name == old_name:
+        return {
+            "track_id": track_id,
+            "category": folder,
+            "old_name": old_name,
+            "new_name": new_name,
+            "changed": False,
+            "backup": None,
+        }
+
+    tracks = data["Scope"][folder]
+
+    # Track names are not unique across the knowledge base -- "Architecture
+    # Design and Visualization" runs under two scopes -- so the check is per
+    # scope, which is where a collision would actually overwrite something.
+    if new_name in tracks:
+        raise KbError(f"{folder!r} already has a track named {new_name!r}.")
+
+    data["Scope"][folder] = {
+        (new_name if name == old_name else name): value for name, value in tracks.items()
+    }
+
+    _check_invariants(data, track_id, folder, new_name)
+
+    backup = backup_kb(path)
+    write_atomic(data, path)
+
+    logger.info(
+        "Renamed track %s in %s: %r -> %r; backup at %s",
+        track_id,
+        folder,
+        old_name,
+        new_name,
+        backup.name,
+    )
+    return {
+        "track_id": track_id,
+        "category": folder,
+        "old_name": old_name,
+        "new_name": new_name,
+        "changed": True,
+        "backup": str(backup),
+    }
+
+
 def restore_backup(backup: Path, path: Path | None = None) -> None:
     """Put a backup back. Validated before it lands, same as any other write."""
     path = path or KB_PATH

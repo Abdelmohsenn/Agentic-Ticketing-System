@@ -4976,7 +4976,7 @@
           "Application Details": "Applications open each intake period. Check the website for current dates and deadlines."
         }
       },
-      "Telecom Software Development with AI Integration": {
+      "X": {
         "Track_ID": 32,
         "Track Overview": "Develops telecom software for billing, real-time charging, BSS/OSS, and VAS platforms. Covers protocols including SMPP, Diameter, SS7, SIGTRAN, and SCTP, along with VoIP using Asterisk and 4G/5G/IMS concepts. The track is built on Java, Python, C, and Erlang with REST, PostgreSQL, MongoDB, Linux, and Docker, and includes a generative-AI strand for LLM integration. Graduates build telecom apps, suited for Telecom Software, BSS/OSS, Backend, or VoIP Developer roles. This is a telecom software track with a specialized domain edge.",
         "Job Profiles": [

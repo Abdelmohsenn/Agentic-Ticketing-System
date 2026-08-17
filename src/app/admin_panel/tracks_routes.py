@@ -13,6 +13,7 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from app.admin_panel import kb_writer, track_documents
 from app.admin_panel.jobs import registry
@@ -229,6 +230,91 @@ async def _process_upload(track_id: int, editor: str) -> None:
         sections_changed=changed,
     )
     logger.info("Track %s replaced by %s; backup %s", track_id, editor, summary["backup"])
+
+
+class UpdateTrackName(BaseModel):
+    name: str = Field(min_length=1, description="The track's new name.")
+
+
+class AddTrack(BaseModel):
+    name: str = Field(min_length=1, description="The new track's name.")
+    category: str = Field(min_length=1, description="The scope it belongs under.")
+
+
+@router.patch("/{track_id}/update_track_name")
+def update_track_name(track_id: int, payload: UpdateTrackName, request: Request) -> dict:
+    """Rename a track.
+
+    Only the knowledge base is rewritten. chunk_metadata["track"] still holds
+    the old name on every chunk of that track, and detect_track_filter scopes
+    retrieval by matching a question against those stored values -- so until a
+    re-ingest, a question naming the new track will not scope to it, and one
+    naming the old still will. The response says as much.
+    """
+    _require_known_track(track_id)
+
+    try:
+        summary = kb_writer.rename_track(track_id, payload.name)
+    except kb_writer.TrackNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except kb_writer.KbError as exc:
+        # A name already used in that scope, or an invariant refusing the
+        # write. The caller's to fix, not a server fault.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if not summary["changed"]:
+        return {"status": "unchanged", **summary}
+
+    logger.info(
+        "Track %s renamed by %s: %r -> %r",
+        track_id,
+        _admin_email(request),
+        summary["old_name"],
+        summary["new_name"],
+    )
+
+    return {
+        "status": "renamed",
+        **summary,
+        "applies": (
+            "Kindly know that the assistant keeps using the old name until the "
+            "knowledge base is re-ingested."
+        ),
+    }
+
+
+@router.delete("/{track_id}/delete_track", status_code=501)
+def delete_track(track_id: int, request: Request) -> dict:
+    """Remove a track. NOT IMPLEMENTED.
+
+    """
+    _require_known_track(track_id)
+    return {
+        "status": "not_implemented",
+        "track_id": track_id,
+        "detail": (
+            "Deleting a track is not available yet. Track_ID is positional, so "
+            "removing one either leaves a gap or shifts the tracks after it, "
+            "and a shift would repoint uploaded documents at the wrong tracks."
+        ),
+    }
+
+
+@router.post("/add_track", status_code=501)
+def add_track(payload: AddTrack, request: Request) -> dict:
+    """Add a track. NOT IMPLEMENTED.
+    """
+    return {
+        "status": "not_implemented",
+        "requested_name": payload.name,
+        "requested_category": payload.category,
+        "detail": (
+            "Adding a track is not available yet. It needs the next free "
+            "Track_ID, an existing scope to sit under, and the knowledge "
+            "base's expected track count to move with it."
+        ),
+    }
+
 
 # Restoring the newest whole-file backup would be wrong once more than one track
 # has been uploaded: after uploading tracks 1 to 5, the newest backup is the one
