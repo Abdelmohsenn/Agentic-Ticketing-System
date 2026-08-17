@@ -15,6 +15,44 @@ iti_info:
     delivery_mode: Blended
   funding: Fully funded by MCIT — accepted applicants pay no tuition fees.
   eligibility: The Information Technology Institute (ITI) professional training programs are generally open to Egyptian university graduates who hold a bachelor's degree from accredited faculties—primarily matching specific tracks like Engineering, Computers and Information, or Science—within a set number of years post-graduation. Applicants must also successfully pass all competitive admission exams, personal interviews, and fulfill military service status requirements
+  # The count in the prompt is taken from the length of this list, so adding a
+  # track here is all that is needed to keep the total right.
+  #
+  # 31 names for 32 tracks: "Architecture Design and Visualization" runs under
+  # two different scopes (Information Systems, and Content Developments) and is
+  # named once here.
+  tracks:
+  - AI-Driven Software Testing & Quality Assurance
+  - AI and Machine Learning
+  - Architecture Design and Visualization
+  - AEC Informatics
+  - Data Management
+  - Data Science
+  - ERP Consulting
+  - Geospatial Technologies (GIS)
+  - Furniture Design and Visualization
+  - CG Technical Director
+  - 3D Animation
+  - 3D Generalist
+  - 2D Animation and Motion Graphics
+  - VFX Compositing
+  - Game Art
+  - Game Programming
+  - Cloud Architecture
+  - Cyber Security
+  - System Administration
+  - Digital IC Design
+  - Industrial Automation
+  - Telco-Cloud Engineering
+  - Embedded & Edge Architectures
+  - Cloud Platform Development - With AI-Assisted Operations
+  - .NET
+  - Cross Platform Mobile App Development with AI Integration
+  - Full-Stack Web Solutions Development & UI Engineering with AI Integration
+  - Java Enterprise & Cloud Native Development with AI Integration
+  - Native Mobile Applications Development with AI Integration
+  - Open-Source Full-Stack Web Development with AI Integration
+  - Telecom Software Development with AI Integration
   branches:
   - New Capital
   - Cairo University

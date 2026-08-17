@@ -80,6 +80,23 @@ class ITIInfo(AppModel):
     funding: str | None = Field(default=None, description="Who funds it and what applicants pay.")
     eligibility: str | None = Field(default=None, description="Who may apply.")
 
+    tracks: list[str] = Field(
+        default_factory=list,
+        description="Every track ITI offers. The total is counted from this list, never typed.",
+    )
+
+    @property
+    def total_tracks(self) -> str:
+        """How many tracks there are, counted rather than stored.
+
+        "How many tracks do you offer?" is a common question, and counting a
+        semicolon-separated list of names is the kind of arithmetic a model
+        gets wrong. Stating the number outright removes the need to count.
+        Derived from `tracks` so a track added to the list can never leave a
+        hand-typed total behind, disagreeing with it.
+        """
+        return str(len(self.tracks)) if self.tracks else ""
+
     # --- Logistics ---
     branches: list[str] = Field(default_factory=list, description="Branch locations.")
     branch_tracks: list[BranchTracks] = Field(
@@ -108,6 +125,8 @@ FIELD_LABELS: dict[str, str] = { # changeable fields
     "programs": "Programs offered",
     "funding": "Funding and fees",
     "eligibility": "Who may apply",
+    "total_tracks": "Total number of tracks",
+    "tracks": "Tracks offered",
     "branches": "Branches",
     "branch_tracks": "Tracks by branch",
     "admission_starts": "Admission opens",
