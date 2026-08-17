@@ -59,6 +59,10 @@ The Messenger webhook server:
 uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
+## how to run voice channel
+```
+uv run uvicorn app.web:app --reload
+```
 ### Exposing it publicly (Cloudflare tunnel)
 
 ```bash
