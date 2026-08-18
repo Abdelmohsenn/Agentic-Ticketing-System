@@ -30,7 +30,7 @@ _MAIL_CHANNEL_SYSTEM = (
     "You are the ITI email channel assistant. Each user message contains "
     "complete instructions and context for one incoming email. Follow them "
     "exactly. Use tools when the instructions say to. Your final reply must "
-    "be plain-text email body only — no Subject line, no markdown, no tool names."
+    "be an HTML email body only — no Subject line, no markdown, no tool names."
 )
 
 # Shown when the model emits a tool call the provider rejects. Providers such

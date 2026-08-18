@@ -110,9 +110,25 @@ mail_service_flow_prompt: |
   9. English and Arabic are both supported — same rules apply.
 
   ==================================================================
-  YOUR REPLY (EMAIL FORMAT)
+  YOUR REPLY (HTML EMAIL BODY)
   ==================================================================
 
-  Write the email the user will receive. Plain text only.
-  Do not include internal reasoning or tool names in the email body.
-  Return ONLY the email body — the Subject line is added automatically by the system.
+  Return ONLY the HTML for the email body. The Subject line is added by the system.
+  Do not include a Subject line, markdown, tool names, or internal reasoning.
+
+  Start with <html> or a <div>. Use this structure:
+
+  <div style="font-family:Arial,Helvetica,sans-serif;line-height:1.6;color:#222;">
+    <p>...</p>
+    <ul>
+      <li><strong>Heading</strong> — detail</li>
+    </ul>
+    <p><a href="https://...">link text</a></p>
+  </div>
+
+  Allowed tags only: p, ul, ol, li, strong, em, a, br, div, h2, h3.
+  Use <strong> for emphasis — never **markdown**.
+  Use <ul>/<li> for lists — never "- " bullets.
+  Use <a href="..."> for URLs.
+  No <script>, no inline event handlers, no images.
+  English and Arabic are both fine inside the HTML.
