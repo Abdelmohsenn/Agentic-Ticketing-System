@@ -8,8 +8,8 @@ from starlette.responses import PlainTextResponse
 
 from app.assistant import ITI_Assistant
 
-from .client import send_message
-from .security import verify_signature
+from app.channels.messenger.client import send_message
+from app.channels.messenger.security import verify_signature
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
