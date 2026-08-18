@@ -45,7 +45,7 @@ async def test_create_code_stores_the_row(session, user: UserTable):
     assert row.otp_id is not None
     assert row.code == "482913"
     assert row.sent_to == EMAIL
-    assert row.attempts == 0
+    assert row.wrong_attempts == 0
     assert row.consumed_at is None
 
 

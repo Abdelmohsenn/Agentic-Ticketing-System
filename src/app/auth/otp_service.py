@@ -241,7 +241,7 @@ async def verify_otp(
     if now >= live.expires_at:
         return await _handle_expired(session, national_id=national_id, now=now, s=settings)
 
-    if live.attempts >= settings.otp_max_attempts:
+    if live.wrong_attempts >= settings.otp_max_attempts:
         await otp_repo.invalidate_codes(session, national_id, at=now)
         return VerifyResult(
             VerifyOutcome.TOO_MANY_ATTEMPTS,

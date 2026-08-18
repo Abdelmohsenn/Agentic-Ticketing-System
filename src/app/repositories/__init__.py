@@ -2,12 +2,12 @@
 
 Import the module, not the functions, so call sites stay readable::
 
-    from app.repositories import tickets, users
+    from app.repositories import inquiries, users
 
     user = await users.get_user(session, "29801011234567")
-    await tickets.save_ticket(session, zoho_ticket)
+    await inquiries.log_inquiry(session, thread_id=..., question=..., answer=...)
 
-Conventions, uniform across all five modules:
+Conventions, uniform across every module here:
 
 * the `AsyncSession` is always the first positional argument
 * functions **flush, never commit** — the caller owns the transaction, so
@@ -15,30 +15,37 @@ Conventions, uniform across all five modules:
 * reads return ORM instances or None; `*_or_raise` variants raise `NotFoundError`
 * writes that can trip a constraint run inside a savepoint and raise a domain
   error from `app.repositories.errors`, leaving the session usable
+
+`users` is read-only. It stands in for ITI's own users table, which we do not
+own, so nothing outside tests may write to it. `create_user`, `update_user` and
+`delete_user` still exist for fixtures and are not to be called from `src/`.
+
+Tickets are not here. Zoho Desk owns them outright now, and they are read back
+over its API by `app.ticketing.zoho`.
 """
 
-from app.repositories import chat_summaries, chats, messages, tickets, users
+from app.repositories import admin_users, inquiries, otp, user_summaries, users
 from app.repositories.errors import (
-    ChatNotFoundError,
+    AdminUserNotFoundError,
+    DuplicateAdminUserError,
     DuplicateError,
     DuplicateUserError,
     NotFoundError,
     RepositoryError,
-    TicketNotFoundError,
     UserNotFoundError,
 )
 
 __all__ = [
-    "ChatNotFoundError",
+    "AdminUserNotFoundError",
+    "DuplicateAdminUserError",
     "DuplicateError",
     "DuplicateUserError",
     "NotFoundError",
     "RepositoryError",
-    "TicketNotFoundError",
     "UserNotFoundError",
-    "chat_summaries",
-    "chats",
-    "messages",
-    "tickets",
+    "admin_users",
+    "inquiries",
+    "otp",
+    "user_summaries",
     "users",
 ]

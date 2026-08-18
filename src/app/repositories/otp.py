@@ -16,6 +16,7 @@ constraint failures come back as domain errors.
 
 from __future__ import annotations
 
+import uuid
 from datetime import datetime
 
 from sqlalchemy import func, select, update
@@ -30,11 +31,13 @@ from app.repositories.errors import (
     sqlstate,
 )
 
-# Newest first. The otp_id tiebreak matters: created_at defaults to now(), and
-# in Postgres now() is the time the *transaction* started, so two codes written
-# in one transaction get identical timestamps. Without the second key the order
-# would be arbitrary and "latest code" would sometimes return the older one.
-_NEWEST_FIRST = (OtpCodeTable.created_at.desc(), OtpCodeTable.otp_id.desc())
+# Newest first, on the timestamp alone. There used to be an otp_id tiebreak
+# here, because two rows written in one transaction share a now() value and
+# would otherwise come back in arbitrary order. otp_id is a random UUID now and
+# cannot break that tie, so the fix moved into the column itself: created_at
+# defaults to clock_timestamp(), which advances within a transaction. Order the
+# tiebreak protected is preserved; see the note on the model.
+_NEWEST_FIRST = (OtpCodeTable.created_at.desc(),)
 
 
 # ---------------------------------------------------------------------------
@@ -128,7 +131,7 @@ async def count_codes_since(session: AsyncSession, national_id: str, *, since: d
     return (await session.execute(stmt)).scalar_one()
 
 
-async def record_attempt(session: AsyncSession, otp_id: int) -> int:
+async def record_attempt(session: AsyncSession, otp_id: uuid.UUID) -> int:
     """Count one wrong guess. Returns the new total.
 
     Done as a single UPDATE rather than read, add one, write. Two guesses
@@ -138,15 +141,15 @@ async def record_attempt(session: AsyncSession, otp_id: int) -> int:
     stmt = (
         update(OtpCodeTable)
         .where(OtpCodeTable.otp_id == otp_id)
-        .values(attempts=OtpCodeTable.attempts + 1)
-        .returning(OtpCodeTable.attempts)
+        .values(wrong_attempts=OtpCodeTable.wrong_attempts + 1)
+        .returning(OtpCodeTable.wrong_attempts)
     )
     total = (await session.execute(stmt)).scalar_one()
     await session.flush()
     return total
 
 
-async def consume_code(session: AsyncSession, otp_id: int, *, at: datetime) -> bool:
+async def consume_code(session: AsyncSession, otp_id: uuid.UUID, *, at: datetime) -> bool:
     """Mark a code used so it cannot work twice.
 
     Returns False if it was already consumed. The WHERE clause does the check,
