@@ -116,6 +116,32 @@ class Settings(BaseSettings):
     fb_verify_token: str | None = None
     fb_app_secret: str | None = None
 
+    # Voice channel (Gemini Live). The websocket route refuses with a named
+    # error when the key is absent, so the rest of the app runs without it.
+    gemini_api_key: str | None = None
+
+    # Everything below is a tuning knob for the voice spike. They live here
+    # rather than in the voice module so that .env stays the one place you
+    # change behaviour. Each default is explained in .env.example.
+    voice_model: str = "gemini-3.1-flash-live-preview"
+    voice_name: str = "Kore"
+    voice_temperature: float = 0.3
+    # Blank means "do not send the field", which leaves the model on its own
+    # default of `minimal`. Only set this once you have a routing problem to
+    # fix, because thinking costs latency on every single turn.
+    voice_thinking_level: str = ""
+    # How eager the model is to decide you started and stopped speaking.
+    voice_vad_start_sensitivity: str = "START_SENSITIVITY_HIGH"
+    voice_vad_end_sensitivity: str = "END_SENSITIVITY_LOW"
+    # Audio kept from before speech was detected. Too low clips your first
+    # syllable, which is brutal in Arabic where it is often a whole word.
+    voice_vad_prefix_padding_ms: int = 300
+    # The single most important number here. Below ~500 the bot talks over
+    # people who pause mid-sentence, which Egyptian speakers do constantly.
+    voice_vad_silence_duration_ms: int = 800
+    # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
+    # has to start speaking within a second, and the tool call is synchronous.
+    voice_top_k: int = 5
     # Signs the admin panel's session cookies. Optional here so the chat app,
     # main.py and the tests keep starting without it; the panel itself refuses
     # to serve a page until it is set, and says so. A default would be worse

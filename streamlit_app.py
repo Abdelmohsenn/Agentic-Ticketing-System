@@ -16,7 +16,11 @@ import threading
 import uuid
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
+_SRC = str(Path(__file__).resolve().parent / "src")
+# Guarded because Streamlit re-executes this file on every single interaction,
+# and an unguarded insert grows sys.path without limit over a long session.
+if _SRC not in sys.path:
+    sys.path.insert(0, _SRC)
 
 import streamlit as st
 from sqlalchemy import text
@@ -33,8 +37,8 @@ st.set_page_config(page_title="ITI Assistant - test UI", page_icon="🎫", layou
 
 
 @st.cache_resource
-def get_runtime():
-    """One event loop and one assistant, shared by every session.
+def get_loop():
+    """One event loop for the whole process, plus a lock to serialise it.
 
     Streamlit re-runs this whole file on every interaction. Calling
     asyncio.run() each time would build a fresh event loop, while the asyncpg
@@ -42,15 +46,67 @@ def get_runtime():
     a different loop". So the loop is created once here and every await goes
     through it. The lock is because Streamlit runs each browser session in its
     own thread, and one loop cannot be driven by two threads at once.
+
+    Kept apart from get_assistant() on purpose, and never cleared. Reloading
+    code must not swap the loop out from under an engine already bound to it.
     """
-    loop = asyncio.new_event_loop()
-    return loop, ITI_Assistant(), threading.Lock()
+    return asyncio.new_event_loop(), threading.Lock()
+
+
+@st.cache_resource
+def get_assistant() -> ITI_Assistant:
+    """The only thing the Reload code button throws away."""
+    return ITI_Assistant()
 
 
 def run(coro):
-    loop, _, lock = get_runtime()
+    loop, lock = get_loop()
     with lock:
         return loop.run_until_complete(coro)
+
+
+def reload_code() -> None:
+    """Make the next run actually see edited code, prompts and .env.
+
+    Clearing the Streamlit cache alone is not enough. Three things survive it:
+
+    - `sys.modules`. Streamlit evicts a module only when its own watcher sees
+      that file change, and that misses `from x import y` bindings. Anything
+      computed at import time, like `SYSTEM_PROMPT = load_system_prompt()`,
+      keeps whatever value it had when the server started.
+    - The prompt YAMLs are data, not modules, so nothing watches them at all.
+      Editing system_prompt.yaml used to need a full server restart.
+    - `@lru_cache` on get_settings() and get_embedding_provider(), so `.env`
+      edits were invisible too.
+
+    The engine is disposed first, on the loop that owns it. Dropping its module
+    without that leaks the pooled asyncpg connections for the life of the
+    process.
+    """
+    from app.core import container as container_module
+
+    # Only if something actually built one. get_container() creates on demand,
+    # so calling it here would build an engine purely to tear it down again.
+    if container_module._container is not None:
+        try:
+            run(container_module._container.dispose())
+        except Exception as exc:
+            st.sidebar.warning(f"Engine did not dispose cleanly: {exc}")
+
+    get_assistant.clear()
+
+    # Dropping a module means the next import re-executes it top to bottom,
+    # which is what re-reads the YAML prompts, rebuilds the agent, and gives
+    # get_settings() a fresh lru_cache so .env is read again.
+    #
+    # The embedding provider is deliberately spared. Its lru_cache holds a
+    # loaded multilingual-e5-large, and evicting it would re-read gigabytes of
+    # weights off disk on every press. The cost is that edits to provider.py
+    # itself still need a real restart.
+    keep = {"app.rag.embeddings.provider"}
+    for name in [n for n in sys.modules if n == "app" or n.startswith("app.")]:
+        if name not in keep:
+            del sys.modules[name]
 
 
 def new_thread_id() -> str:
@@ -110,14 +166,13 @@ def render_sidebar(thread_id: str) -> None:
     if st.sidebar.button("New conversation", width="stretch"):
         st.session_state.thread_id = new_thread_id()
         st.session_state.messages = []
-        st.session_state.debug = ""
         st.rerun()
 
-    # Saving a file re-runs the page, but the assistant, the agent and the
-    # database engine live in cache_resource and survive that. Editing a prompt
-    # or a tool needs this to take effect.
+    # Saving a file re-runs the page, but the assistant, the agent, the loaded
+    # prompts and the settings all survive that. Editing a prompt YAML, a tool
+    # or .env needs this to take effect.
     if st.sidebar.button("Reload code", width="stretch"):
-        st.cache_resource.clear()
+        reload_code()
         st.rerun()
 
     try:
@@ -130,9 +185,17 @@ def render_sidebar(thread_id: str) -> None:
     st.sidebar.subheader("Verified here")
     if snap["verified"]:
         for nid, until, valid in snap["verified"]:
-            st.sidebar.success(f"{nid} until {until:%H:%M:%S}") if valid else st.sidebar.warning(
-                f"{nid} EXPIRED"
-            )
+            # A plain if/else, not a ternary. Streamlit's "magic" rewrites any
+            # bare expression statement into st.write(...), and it only skips
+            # the ones that are a call at the top level. A ternary is not, so
+            # it got wrapped, st.write received the DeltaGenerator the branch
+            # returned, fell through to st.help, and st.help re-parsed this
+            # source line to guess a variable name. It slices the line, which
+            # here split mid-parenthesis: "'(' was never closed".
+            if valid:
+                st.sidebar.success(f"{nid} until {until:%H:%M:%S}")
+            else:
+                st.sidebar.warning(f"{nid} EXPIRED")
     else:
         st.sidebar.info("Nobody. Ticket tools will refuse.")
 
@@ -165,8 +228,6 @@ if "thread_id" not in st.session_state:
     st.session_state.thread_id = new_thread_id()
 if "messages" not in st.session_state:
     st.session_state.messages = []
-if "debug" not in st.session_state:
-    st.session_state.debug = ""
 
 st.title("ITI Assistant")
 st.caption(
@@ -191,9 +252,15 @@ with st.expander("Things worth trying"):
 """
     )
 
-for message in st.session_state.messages:
+for turn_number, message in enumerate(st.session_state.messages, start=1):
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
+        # Debug is stored on the message it belongs to, not in one shared slot,
+        # so the whole conversation keeps its gate decision, rewritten query and
+        # retrieved context. Comparing turn 1 against turn 6 is the point.
+        if message.get("debug"):
+            with st.expander(f"RAG debug, turn {turn_number // 2}"):
+                st.code(message["debug"], language=None)
 
 if prompt := st.chat_input("Ask something, or paste an OTP code"):
     st.session_state.messages.append({"role": "user", "content": prompt})
@@ -203,23 +270,21 @@ if prompt := st.chat_input("Ask something, or paste an OTP code"):
     with st.chat_message("assistant"):
         with st.spinner("Thinking..."):
             # answer() prints the RAG gate decision, the rewritten query and the
-            # retrieved context to stdout. Capturing it is how the panel below
-            # gets them without changing the app to hand them back.
+            # retrieved context to stdout. Capturing it is how the expander gets
+            # them without changing the app to hand them back.
             buffer = io.StringIO()
             try:
                 with contextlib.redirect_stdout(buffer):
                     reply = run(
-                        get_runtime()[1].answer(prompt, session_id=st.session_state.thread_id)
+                        get_assistant().answer(prompt, session_id=st.session_state.thread_id)
                     )
             except Exception as exc:
                 reply = f"**{type(exc).__name__}**: {exc}"
 
-            st.session_state.debug = buffer.getvalue()
+            debug = buffer.getvalue()
         st.markdown(reply)
 
-    st.session_state.messages.append({"role": "assistant", "content": reply})
+    st.session_state.messages.append(
+        {"role": "assistant", "content": reply, "debug": debug}
+    )
     st.rerun()
-
-if st.session_state.debug:
-    with st.expander("RAG debug (last message)"):
-        st.code(st.session_state.debug, language=None)

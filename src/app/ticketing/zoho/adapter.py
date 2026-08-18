@@ -436,7 +436,8 @@ class ZohoDeskAdapter:
 
     async def get_ticket(self, ticket_id: str, session=None) -> dict:
         """
-        Retrieves an existing ticket by its Zoho ticket ID.
+        Retrieves an existing ticket by its Zoho ticket ID, including its
+        resolution if one exists.
 
         First tries Zoho API, then falls back to local database if Zoho fails
         and a session is provided. Also syncs the local database with Zoho's
@@ -446,7 +447,7 @@ class ZohoDeskAdapter:
             ticket_id: The Zoho ticket ID
             session: Optional AsyncSession for database fallback/sync
 
-        Returns the ticket data as a dictionary.
+        Returns the ticket data as a dictionary (with a "resolution" key).
         """
         async with httpx.AsyncClient(timeout=30) as client:
             response = await self._request("GET", f"{self.base_url}/tickets/{ticket_id}", client)
@@ -465,6 +466,25 @@ class ZohoDeskAdapter:
                 )
 
             zoho_data = response.json()
+
+            # Fetch resolution inline (best-effort — don't fail the whole call)
+            try:
+                res_response = await self._request(
+                    "GET",
+                    f"{self.base_url}/tickets/{ticket_id}/resolution",
+                    client,
+                )
+                if res_response.status_code == 200:
+                    zoho_data["resolution"] = res_response.json().get("content")
+                else:
+                    zoho_data["resolution"] = None
+            except Exception:
+                logger.debug(
+                    "Could not fetch resolution for ticket %s",
+                    ticket_id,
+                    exc_info=True,
+                )
+                zoho_data["resolution"] = None
 
         # Sync status to local database if session provided
         if session is not None:
