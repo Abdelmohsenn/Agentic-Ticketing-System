@@ -202,7 +202,13 @@ async def main() -> None:
             if not question:
                 continue
 
-            print("Answer:", await assistant.answer(question, session_id=session_id))
+            answer = await assistant.answer(question, session_id=session_id)
+
+            trace = assistant.last_trace(session_id)
+            if trace:
+                print(f"\n{trace.as_text()}\n")
+
+            print("Answer:", answer)
     finally:
         # The loop runs until the user quits, so disposing has to happen here
         # rather than after a single question.

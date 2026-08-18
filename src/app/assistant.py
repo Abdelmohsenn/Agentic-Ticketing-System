@@ -251,7 +251,7 @@ class ITI_Assistant:
                 (
                     str(r.metadata.get("title")),
                     r.score,
-                    " ".join(r.content.split())[:160],
+                    " ".join(r.content.split()),
                 )
                 for r in results
             ]
