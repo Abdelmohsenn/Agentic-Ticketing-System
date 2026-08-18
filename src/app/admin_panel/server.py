@@ -35,6 +35,7 @@ from starlette.responses import FileResponse, Response
 from app.admin_panel.analytics_routes import router as analytics_router
 from app.admin_panel.auth_routes import router as auth_router
 from app.admin_panel.gate import enforce_sign_in
+from app.admin_panel.kb_routes import router as kb_router
 from app.admin_panel.routes import router as admin_router
 from app.admin_panel.security import SESSION_IDLE, session_secret
 from app.admin_panel.tracks_routes import router as tracks_router
@@ -68,6 +69,7 @@ app.include_router(admin_router)
 app.include_router(auth_router)
 app.include_router(tracks_router)
 app.include_router(analytics_router)
+app.include_router(kb_router)
 
 
 @app.get("/health")
