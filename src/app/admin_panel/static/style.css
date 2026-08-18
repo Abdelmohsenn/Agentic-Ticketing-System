@@ -722,6 +722,38 @@ summary:focus-visible {
 .track-doc[data-tone="error"] { color: var(--danger); }
 .track-doc[data-tone="busy"]  { color: var(--warn); }
 
+/* Sits under the track list, separated by a rule so it reads as an action on
+   the scope rather than another track in it. */
+.track-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.track-add-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--heading);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.track-add-name::placeholder { color: var(--muted); }
+
+.track-add-name:focus {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.track-add-name:disabled { opacity: 0.6; }
+
 /* Quiet until the row is hovered or the button is focused: 32 pencils all at
    once reads as clutter, and the name is what the eye is looking for. Focus is
    handled separately so keyboard users still see where they are. */

@@ -139,6 +139,21 @@ export function renameTrack(trackId, name) {
 }
 
 /**
+ * Create a track. The server allocates its Track_ID and returns it, which is
+ * what a document upload for the new track needs.
+ *
+ * The track starts empty: a name and a scope, and no content until a brochure
+ * is uploaded for it.
+ */
+export function addTrack(name, category) {
+  return request("/admin/tracks/add_track", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, category }),
+  });
+}
+
+/**
  * Remove one track, along with whatever document was uploaded for it.
  *
  * No body: DELETE says everything the server needs. The tracks that remain
