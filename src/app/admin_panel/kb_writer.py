@@ -122,19 +122,47 @@ def latest_backup(path: Path | None = None) -> Path | None:
     return backups[-1] if backups else None
 
 
-def _check_invariants(data: dict, track_id: int, folder: str, name: str) -> None:
+def _count_tracks(data: dict) -> int:
+    return sum(len(t) for t in data["Scope"].values() if isinstance(t, dict))
+
+
+def _check_invariants(
+    data: dict,
+    track_id: int,
+    folder: str,
+    name: str,
+    *,
+    before: int,
+    expect_present: bool = True,
+) -> None:
     """Refuse a write that would not still be the knowledge base.
 
     Mirrors the admin panel's prompt writer, which will not write a file that
-    has lost its system prompt. Here the equivalent is: the track count is
-    unchanged, and the track being replaced is still itself.
+    has lost its system prompt.
+
+    expect_present=False is the delete case: the track is meant to be gone, and
+    one fewer than before is the correct count. Everything else still has to
+    hold, so a delete that removed two tracks is still refused.
     """
-    total = sum(len(t) for t in data["Scope"].values() if isinstance(t, dict))
-    if total != EXPECTED_TRACKS:
-        raise KbError(f"Result has {total} tracks, expected {EXPECTED_TRACKS}. Nothing written.")
+    # Counted from the file this write started from, rather than a constant:
+    # once a track can be added or deleted, any fixed number is wrong the
+    # moment someone uses those. What must hold is that the write changed the
+    # count by exactly what it claimed to.
+    expected = before if expect_present else before - 1
+    total = _count_tracks(data)
+    if total != expected:
+        raise KbError(f"Result has {total} tracks, expected {expected}. Nothing written.")
 
     tracks = data["Scope"].get(folder)
-    if not isinstance(tracks, dict) or name not in tracks:
+    if not isinstance(tracks, dict):
+        raise KbError(f"Scope {folder!r} is missing. Nothing written.")
+
+    if not expect_present:
+        if name in tracks:
+            raise KbError(f"Track {name!r} is still under {folder!r}. Nothing written.")
+        return
+
+    if name not in tracks:
         raise KbError(f"Track {name!r} is no longer under {folder!r}. Nothing written.")
 
     track = tracks[name]
@@ -181,6 +209,7 @@ def replace_track(track_id: int, sections: dict, path: Path | None = None) -> di
     data = load_kb(path)
     folder, name, existing = find_track(data, track_id)
 
+    count_before = _count_tracks(data)
     before = {k: v for k, v in existing.items() if k != ID_KEY}
 
     # Rebuild in place: ID first, then the new sections. Assigning into the
@@ -189,7 +218,7 @@ def replace_track(track_id: int, sections: dict, path: Path | None = None) -> di
     existing[ID_KEY] = track_id
     existing.update(sections)
 
-    _check_invariants(data, track_id, folder, name)
+    _check_invariants(data, track_id, folder, name, before=count_before)
 
     backup = backup_kb(path)
     write_atomic(data, path)
@@ -225,6 +254,7 @@ def rename_track(track_id: int, new_name: str, path: Path | None = None) -> dict
 
     data = load_kb(path)
     folder, old_name, track = find_track(data, track_id)
+    count_before = _count_tracks(data)
 
     if new_name == old_name:
         return {
@@ -248,7 +278,7 @@ def rename_track(track_id: int, new_name: str, path: Path | None = None) -> dict
         (new_name if name == old_name else name): value for name, value in tracks.items()
     }
 
-    _check_invariants(data, track_id, folder, new_name)
+    _check_invariants(data, track_id, folder, new_name, before=count_before)
 
     backup = backup_kb(path)
     write_atomic(data, path)
@@ -271,6 +301,39 @@ def rename_track(track_id: int, new_name: str, path: Path | None = None) -> dict
     }
 
 
+def delete_track(track_id: int, path: Path | None = None) -> dict:
+    """Remove a track from the knowledge base. Returns a summary of the change.
+
+    The track is removed from its scope, and the file is rewritten. The backup
+    is made first, so the track can be restored if needed.
+    """
+    path = path or KB_PATH
+    data = load_kb(path)
+    folder, name, track = find_track(data, track_id)
+    count_before = _count_tracks(data)
+
+    del data["Scope"][folder][name]
+
+    # The remaining tracks keep the Track_IDs they already had, so this leaves
+    # a gap in the numbering. That is deliberate: renumbering would shift every
+    # later track down by one, and the uploaded documents are named after the
+    # ID -- track_19.pdf would silently start describing what used to be
+    # track 20. A gap costs nothing; a shift corrupts the link.
+    _check_invariants(data, track_id, folder, name, before=count_before, expect_present=False)
+
+    backup = backup_kb(path)
+    write_atomic(data, path)
+
+    logger.info(
+        "Deleted track %s (%s / %s); backup at %s", track_id, folder, name, backup.name
+    )
+    return {
+        "track_id": track_id,
+        "track": name,
+        "category": folder,
+        "backup": str(backup),
+        "sections_deleted": sorted(track),
+    }
 def restore_backup(backup: Path, path: Path | None = None) -> None:
     """Put a backup back. Validated before it lands, same as any other write."""
     path = path or KB_PATH

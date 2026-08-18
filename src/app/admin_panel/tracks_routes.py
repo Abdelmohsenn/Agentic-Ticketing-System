@@ -235,6 +235,9 @@ async def _process_upload(track_id: int, editor: str) -> None:
 class UpdateTrackName(BaseModel):
     name: str = Field(min_length=1, description="The track's new name.")
 
+class DeleteTrack(BaseModel):
+    name: str = Field(min_length=1, description="The track's new name.")
+
 
 class AddTrack(BaseModel):
     name: str = Field(min_length=1, description="The new track's name.")
@@ -283,19 +286,48 @@ def update_track_name(track_id: int, payload: UpdateTrackName, request: Request)
     }
 
 
-@router.delete("/{track_id}/delete_track", status_code=501)
+@router.delete("/{track_id}/delete_track")
 def delete_track(track_id: int, request: Request) -> dict:
-    """Remove a track. NOT IMPLEMENTED.
+    """Remove a track from the knowledge base.
 
+    No request body: DELETE says everything, and requiring one would make the
+    call fail for any client that follows the convention of sending none.
+
+    The tracks that remain keep their Track_IDs, so this leaves a gap in the
+    numbering rather than shifting everything down. Uploaded documents are
+    named after the ID, so a shift would leave track_19.pdf describing what
+    used to be track 20.
     """
     _require_known_track(track_id)
+
+    try:
+        summary = kb_writer.delete_track(track_id)
+    except kb_writer.TrackNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except kb_writer.KbError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # The uploaded brochure describes a track that no longer exists, and the ID
+    # it is named after is now free for nothing. Leaving it would show the next
+    # reader a document for a deleted track.
+    removed_document = track_documents.remove(track_id)
+
+    logger.info(
+        "Track %s (%s / %s) deleted by %s; backup %s",
+        track_id,
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+        summary["backup"],
+    )
+
     return {
-        "status": "not_implemented",
-        "track_id": track_id,
-        "detail": (
-            "Deleting a track is not available yet. Track_ID is positional, so "
-            "removing one either leaves a gap or shifts the tracks after it, "
-            "and a shift would repoint uploaded documents at the wrong tracks."
+        "status": "deleted",
+        **summary,
+        "document_removed": removed_document,
+        "applies": (
+            "Kindly know that the assistant keeps answering about this track "
+            "until the knowledge base is re-ingested."
         ),
     }
 
