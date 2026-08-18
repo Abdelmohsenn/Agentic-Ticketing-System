@@ -7,9 +7,9 @@ Builds and returns the ITI Assistant ReAct agent.
 from langchain.agents import create_agent
 from langgraph.checkpoint.memory import MemorySaver
 
-from .llm import get_llm
-from .prompts.system import SYSTEM_PROMPT
-from .tools.definitions import tools
+from app.agent.llm import get_llm
+from app.agent.prompts.system import SYSTEM_PROMPT
+from app.agent.tools.definitions import tools
 
 
 def build_agent(*, system_prompt: str | None = None):

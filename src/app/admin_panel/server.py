@@ -32,6 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.responses import FileResponse, Response
 
+from app.admin_panel.analytics_routes import router as analytics_router
 from app.admin_panel.auth_routes import router as auth_router
 from app.admin_panel.gate import enforce_sign_in
 from app.admin_panel.routes import router as admin_router
@@ -66,6 +67,7 @@ app = FastAPI(
 app.include_router(admin_router)
 app.include_router(auth_router)
 app.include_router(tracks_router)
+app.include_router(analytics_router)
 
 
 @app.get("/health")
@@ -86,6 +88,12 @@ def documents_page() -> FileResponse:
     Not on PUBLIC_PATHS, so the gate covers it like every other page.
     """
     return FileResponse(_STATIC_DIR / "documents.html", headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/analytics", include_in_schema=False)
+def analytics_page() -> FileResponse:
+    """The chat analytics page, named to match the link in the topbar."""
+    return FileResponse(_STATIC_DIR / "analytics.html", headers={"Cache-Control": "no-cache"})
 
 
 # Order matters, and it reads backwards: the middleware added last runs first.

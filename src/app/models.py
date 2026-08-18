@@ -1,21 +1,44 @@
+import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     func,
+    text,
 )
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
 
+# Postgres 17 has gen_random_uuid() in core, so no extension and no Python-side
+# id generation. UUIDv4, not v7: nothing here is ordered by its key. Every table
+# that needs ordering carries its own timestamp (created_at, asked_at), which is
+# the column you would actually sort by anyway.
+_UUID_PK = text("gen_random_uuid()")
+
 
 class UserTable(Base):
+    """ITI's applicants. READ-ONLY from application code.
+
+    This is a stand-in for ITI's real users table, which we do not own. Nothing
+    in `src/` may insert, update, or delete a row here. Test fixtures seed it
+    freely; production paths only ever read.
+
+    A person who is not in this table can still open a ticket. They are a
+    one-time submitter: whatever they give us goes onto the Zoho ticket and is
+    stored nowhere else. Only rows that exist here can be sent an OTP, and
+    therefore only they can read their ticket history.
+    """
+
     __tablename__ = "users"
     # Named explicitly so create_all and Alembic agree. Left to Postgres, the
     # metadata path would produce "users_mobile_no_key" while the migration
@@ -33,19 +56,13 @@ class UserTable(Base):
     # record carries one. Not unique, a shared inbox is allowed.
     email: Mapped[str | None] = mapped_column(String(255), default=None, index=True)
 
-    tickets: Mapped[list["TicketTable"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
-    chats: Mapped[list["ChatTable"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
-    chat_summaries: Mapped[list["ChatSummaryTable"]] = relationship(
-        back_populates="user", cascade="all, delete-orphan"
-    )
     otp_codes: Mapped[list["OtpCodeTable"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
     otp_verifications: Mapped[list["OtpVerificationTable"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    summary: Mapped["UserSummaryTable | None"] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 
@@ -88,67 +105,6 @@ class AdminUserTable(Base):
     last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
 
 
-class TicketTable(Base):
-    __tablename__ = "tickets"
-
-    ticket_id: Mapped[str] = mapped_column(String(64), primary_key=True)
-    user_national_id: Mapped[str] = mapped_column(
-        ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
-    )
-    category: Mapped[str] = mapped_column(String(50))
-    subject: Mapped[str] = mapped_column(String(50))
-    content: Mapped[str] = mapped_column(Text())
-    status: Mapped[str] = mapped_column(String(20))
-    source: Mapped[str] = mapped_column(String(50))
-    program_name: Mapped[str | None] = mapped_column(String(100), default=None)
-    opened_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
-
-    user: Mapped["UserTable"] = relationship(back_populates="tickets")
-
-
-class ChatTable(Base):
-    __tablename__ = "chats"
-
-    chat_id: Mapped[int] = mapped_column(primary_key=True)
-    user_national_id: Mapped[str] = mapped_column(
-        ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
-    )
-    source: Mapped[str] = mapped_column(String(50))
-    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    user: Mapped["UserTable"] = relationship(back_populates="chats")
-    messages: Mapped[list["MessageTable"]] = relationship(
-        back_populates="chat", cascade="all, delete-orphan"
-    )
-
-
-class MessageTable(Base):
-    __tablename__ = "messages"
-
-    message_id: Mapped[int] = mapped_column(primary_key=True)
-    chat_id: Mapped[int] = mapped_column(
-        ForeignKey("chats.chat_id", ondelete="CASCADE"), index=True
-    )
-    type: Mapped[str] = mapped_column(String(20))
-    content: Mapped[str] = mapped_column(Text())
-    sent_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
-
-    chat: Mapped["ChatTable"] = relationship(back_populates="messages")
-
-
-class ChatSummaryTable(Base):
-    __tablename__ = "chat_summaries"
-
-    summary_id: Mapped[int] = mapped_column(primary_key=True)
-    user_national_id: Mapped[str] = mapped_column(
-        ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
-    )
-    content: Mapped[str] = mapped_column(Text())
-
-    user: Mapped["UserTable"] = relationship(back_populates="chat_summaries")
-
-
 class OtpCodeTable(Base):
     """One row per code we emailed. Lives for minutes."""
 
@@ -156,7 +112,9 @@ class OtpCodeTable(Base):
     # Every lookup is "newest code for this user", so index the pair.
     __table_args__ = (Index("ix_otp_codes_user_created", "user_national_id", "created_at"),)
 
-    otp_id: Mapped[int] = mapped_column(primary_key=True)
+    otp_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
+    )
     user_national_id: Mapped[str] = mapped_column(
         ForeignKey("users.user_national_id", ondelete="CASCADE"), index=True
     )
@@ -170,11 +128,19 @@ class OtpCodeTable(Base):
     # The address it actually went to, for audit.
     sent_to: Mapped[str] = mapped_column(String(255))
 
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+    # clock_timestamp(), not now(). "Newest code for this user" is ordered on
+    # this column alone, and now() returns the time the *transaction* started,
+    # so two codes written in one transaction would tie. The old tiebreak was a
+    # descending serial otp_id; a random UUID cannot do that job, so the
+    # guarantee moved here. clock_timestamp() advances mid-transaction and
+    # breaks the tie by itself.
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=text("clock_timestamp()")
+    )
     expires_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     # Wrong guesses so far. Caps brute force.
-    attempts: Mapped[int] = mapped_column(default=0, server_default="0")
+    wrong_attempts: Mapped[int] = mapped_column(default=0, server_default="0")
 
     # Set once the code is used or cancelled. NULL means still live.
     consumed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), default=None)
@@ -195,10 +161,12 @@ class OtpVerificationTable(Base):
         UniqueConstraint("thread_id", "user_national_id", name="uq_otp_verifications_thread_user"),
     )
 
-    verification_id: Mapped[int] = mapped_column(primary_key=True)
+    verification_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
+    )
 
     # The agent's conversation id. A string, because that is what reaches the
-    # tools. Not the same as chats.chat_id, those two are not linked yet.
+    # tools.
     thread_id: Mapped[str] = mapped_column(String(128), index=True)
 
     user_national_id: Mapped[str] = mapped_column(
@@ -210,3 +178,119 @@ class OtpVerificationTable(Base):
     verified_until: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
     user: Mapped["UserTable"] = relationship(back_populates="otp_verifications")
+
+
+class InquiryTable(Base):
+    """Every question the bot answered, with the answer it gave.
+
+    An audit log for IT support to review how well retrieval is doing, and the
+    table the admin analytics page counts.
+
+    Still no user link. Most people asking a question are never identified, so
+    a user column would be null for the majority and would imply a join that
+    cannot be made. `channel` is different and is recorded: every row has one,
+    and without it a null `is_inquiry` is indistinguishable from a bug.
+
+    `thread_id` groups the rows of one conversation. It is a plain indexed
+    string, deliberately NOT a foreign key: threads come from WhatsApp,
+    Messenger, email and the web widget, and there is no table holding all of
+    them. Duplicates are normal, one row per exchange.
+
+    The five trailing columns are what the turn already knew and used to throw
+    away. They are all nullable or defaulted, so rows written before they
+    existed stay valid and read back as "not classified".
+    """
+
+    __tablename__ = "inquiries"
+
+    inquiry_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
+    )
+    thread_id: Mapped[str] = mapped_column(String(128), index=True)
+    question: Mapped[str] = mapped_column(Text())
+    answer: Mapped[str] = mapped_column(Text())
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # Which surface the exchange came in on: web, whatsapp, messenger, email,
+    # voice. Nullable only for rows written before this column existed.
+    channel: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+
+    # Did this turn carry a real question, as opposed to "hi" or "thanks"?
+    #
+    # This is the RAG gate's answer (app.assistant.needs_retrieval), which runs
+    # on every turn anyway to decide whether to retrieve, widened to count
+    # ticket-system questions the gate deliberately rejects. NULL means nothing
+    # classified this turn -- the voice agent has no gate -- and NULL is counted
+    # separately on the analytics page rather than folded into either side.
+    is_inquiry: Mapped[bool | None] = mapped_column(Boolean(), nullable=True, index=True)
+
+    # How many chunks retrieval returned. 0 is a real answer (we searched and
+    # found nothing); NULL means we never searched.
+    chunks_found: Mapped[int | None] = mapped_column(SmallInteger(), nullable=True)
+
+    # This turn opened a Zoho ticket, so the knowledge base did not settle it.
+    escalated: Mapped[bool] = mapped_column(
+        Boolean(), nullable=False, server_default=text("false")
+    )
+
+    # The tool names the agent called, e.g. ["request_otp", "create_ticket"].
+    # Kept because "escalated is false" alone cannot tell a plain answer from a
+    # ticket attempt that was refused at the identity gate.
+    tools_used: Mapped[list[str] | None] = mapped_column(JSONB(), nullable=True)
+
+
+class TicketEventTable(Base):
+    """One row each time the agent created a ticket in Zoho Desk.
+
+    NOT a mirror of the tickets table that migration 5e82cf5ec9e3 dropped, and
+    it must never grow into one. There is no status, no resolution, no
+    updated_at: a row here is an immutable record that at a point in time we
+    called Zoho and it said yes. Zoho remains the only place that knows what a
+    ticket *is* now, so there is nothing here that can drift out of date.
+
+    It exists for two things the Zoho API cannot give us: a count of the tickets
+    *this agent* opened, separate from everything support staff filed by hand,
+    and the `thread_id` link back to the conversation that caused it.
+    """
+
+    __tablename__ = "ticket_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
+    )
+    # Zoho's own id, so a row here can be resolved against the live ticket.
+    zoho_ticket_id: Mapped[str] = mapped_column(String(64))
+    # The human-facing number. Nullable because Zoho has returned a created
+    # ticket without one, and losing the whole event over a missing label would
+    # be worse than recording it incomplete.
+    ticket_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    thread_id: Mapped[str] = mapped_column(String(128), index=True)
+    classification: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
+
+
+class UserSummaryTable(Base):
+    """One rolling summary per known user, rewritten after they go quiet.
+
+    Shared primary key with `users`: the national id is both the PK and the FK,
+    so the row count per user is one by construction rather than by convention.
+    Only exists for users on file, because an unauthenticated one-time submitter
+    is never stored anywhere.
+
+    Written by a background job on conversation inactivity. That job does not
+    exist yet.
+    """
+
+    __tablename__ = "user_summaries"
+
+    user_national_id: Mapped[str] = mapped_column(
+        ForeignKey("users.user_national_id", ondelete="CASCADE"), primary_key=True
+    )
+    summary: Mapped[str] = mapped_column(Text())
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), onupdate=func.now()
+    )
+
+    user: Mapped["UserTable"] = relationship(back_populates="summary")

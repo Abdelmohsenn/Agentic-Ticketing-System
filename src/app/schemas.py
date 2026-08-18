@@ -1,3 +1,4 @@
+import uuid
 from datetime import date, datetime
 
 from pydantic import BaseModel, ConfigDict
@@ -15,35 +16,15 @@ class User(AppModel):
     mobile_no: str
 
 
-class Ticket(AppModel):
-    ticket_id: str
+class Inquiry(AppModel):
+    inquiry_id: uuid.UUID | None = None
+    thread_id: str
+    question: str
+    answer: str
+    asked_at: datetime | None = None
+
+
+class UserSummary(AppModel):
     user_national_id: str
-    category: str
-    subject: str
-    content: str
-    status: str
-    source: str
-    program_name: str | None = None
-    opened_at: datetime | None = None
+    summary: str
     updated_at: datetime | None = None
-
-
-class Chat(AppModel):
-    chat_id: int | None = None
-    user_national_id: str
-    source: str
-    started_at: datetime | None = None
-
-
-class Message(AppModel):
-    message_id: int | None = None
-    chat_id: int
-    type: str
-    content: str
-    sent_at: datetime | None = None
-
-
-class ChatSummary(AppModel):
-    summary_id: int | None = None
-    user_national_id: str
-    content: str

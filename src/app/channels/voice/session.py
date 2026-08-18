@@ -20,12 +20,14 @@ import asyncio
 import json
 import logging
 import time
+import uuid
 from typing import Any
 
 from fastapi import WebSocket, WebSocketDisconnect
 from google import genai
 from google.genai import types
 
+from app.agent.inquiry_log import log_exchange
 from app.channels.voice.prompt_loader import VOICE_SYSTEM_PROMPT
 from app.channels.voice.rag_tool import FUNCTION_DECLARATION, TOOL_NAME, search_knowledge_base
 from app.core.config import Settings
@@ -88,6 +90,17 @@ class VoiceSession:
         # Reset at the start of every turn, so the latency stat measures the
         # first audio byte of each answer rather than only the first answer.
         self._first_audio_sent = False
+
+        # One id for the whole call, so every turn of one conversation groups
+        # together in the inquiry log. There is no thread id to inherit: a voice
+        # call arrives on a bare websocket with nothing identifying it.
+        self._thread_id = f"voice-{uuid.uuid4()}"
+
+        # Transcripts stream in as fragments, a few words at a time, so a turn
+        # has to be accumulated and written when it ends rather than logged per
+        # event. Both are cleared on turn_complete and on a barge-in.
+        self._question_parts: list[str] = []
+        self._answer_parts: list[str] = []
 
     async def run(self) -> None:
         if not self._settings.gemini_api_key:
@@ -202,9 +215,11 @@ class VoiceSession:
         content = response.server_content
         if content:
             if content.input_transcription and content.input_transcription.text:
+                self._question_parts.append(content.input_transcription.text)
                 await self._emit("user_text", {"text": content.input_transcription.text})
 
             if content.output_transcription and content.output_transcription.text:
+                self._answer_parts.append(content.output_transcription.text)
                 await self._emit("model_text", {"text": content.output_transcription.text})
 
             if content.interrupted:
@@ -212,9 +227,14 @@ class VoiceSession:
                 # and has to be dropped, or the caller hears the answer to the
                 # question they just cancelled.
                 self._first_audio_sent = False
+                # The half-spoken answer is dropped too. Logging it would record
+                # the caller as having been told something they never heard.
+                self._question_parts.clear()
+                self._answer_parts.clear()
                 await self._emit("interrupted", {})
 
             if content.turn_complete:
+                await self._log_turn()
                 await self._emit("turn_complete", {})
 
         if response.tool_call:
@@ -288,6 +308,29 @@ class VoiceSession:
         await session.send_tool_response(function_responses=responses)
 
     # ------------------------------------------------------------------
+
+    async def _log_turn(self) -> None:
+        """Write the finished turn to the inquiry log and start a fresh one.
+
+        Fragments are joined with no separator. The Live API splits a
+        transcript mid-sentence and carries its own leading spaces, so joining
+        on a space would put gaps inside words.
+        """
+        question = "".join(self._question_parts)
+        answer = "".join(self._answer_parts)
+        self._question_parts.clear()
+        self._answer_parts.clear()
+
+        # No is_inquiry: this agent talks to Gemini Live directly and never runs
+        # the RAG gate, so nothing here has classified the turn. The column stays
+        # NULL and the analytics page counts these separately rather than
+        # guessing, which would quietly skew every number on it.
+        await log_exchange(
+            thread_id=self._thread_id,
+            question=question,
+            answer=answer,
+            channel="voice",
+        )
 
     def _since_turn_start(self) -> float | None:
         if self._turn_started is None:

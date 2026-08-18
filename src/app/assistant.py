@@ -4,16 +4,33 @@ assistant.py
 Standalone entry point for answering a question: classifies whether the
 question needs knowledge-base context, retrieves it via pgvector when it
 does, then runs everything through the ITI Assistant agent.
+
+The gate is not optional, and it is not merely a cost saving. `search_hybrid`
+fuses by Reciprocal Rank Fusion, which has no relevance floor, so it returns
+`top_k` chunks for ANY input. Retrieval cannot report "nothing matched". Run it
+on a pasted OTP code and you get ten paragraphs about track prerequisites, and
+they go into the prompt as if they were relevant. The gate is the only thing
+standing between a six-digit code and 11,000 characters of noise.
+
+So: fix a bad gate decision by editing `rag_gate_prompt.yaml`, never by
+removing the gate.
 """
 
 import logging
+import time
 from collections import defaultdict, deque
+from dataclasses import dataclass, field
+
+from langchain_core.messages import ToolMessage
 
 from app.agent.agent import build_agent
+from app.agent.fallbacks import TOOL_CALL_FAILED_MESSAGE
+from app.agent.inquiry_log import log_exchange
 from app.agent.llm import get_llm
 from app.agent.prompts.mail_service_flow_loader import MAIL_SERVICE_FLOW_PROMPT
 from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
 from app.agent.query_rewrite import rewrite_query
+from app.agent.tools.definitions import TICKET_CREATED_PREFIX
 from app.core.config import get_settings
 from app.core.container import get_session
 from app.rag.embeddings.provider import get_embedding_provider
@@ -33,14 +50,118 @@ _MAIL_CHANNEL_SYSTEM = (
     "be plain-text email body only — no Subject line, no markdown, no tool names."
 )
 
-# Shown when the model emits a tool call the provider rejects. Providers such
-# as Groq validate tool arguments server-side and return 400 before the tool
-# ever runs, so this cannot be prevented tool-side — it has to degrade into a
-# reply rather than take the process down.
-_TOOL_CALL_FAILED_MESSAGE = (
-    "Sorry, something went wrong while processing that request. "
-    "Could you please repeat the details you just sent?"
-)
+# Lives in app.agent.fallbacks, not here: the inquiry repository has to
+# recognise this reply to keep a failed turn out of the "answered" count, and it
+# cannot import this module without closing an import loop.
+_TOOL_CALL_FAILED_MESSAGE = TOOL_CALL_FAILED_MESSAGE
+
+
+@dataclass
+class RagTrace:
+    """What retrieval actually did on one turn.
+
+    Recorded so a human can see it. The Streamlit harness used to scrape stdout
+    for this, which quietly captured nothing at all, because these were
+    `logger.debug` calls that never went near stdout. Handing the numbers back
+    is the only way the panel can be trusted.
+    """
+
+    question: str = ""
+    gate: bool = False
+    rewritten_query: str = ""
+    filters: dict | None = None
+    chunks: list[tuple[str, float, str]] = field(default_factory=list)
+    context_chars: int = 0
+    gate_ms: float = 0.0
+    retrieval_ms: float = 0.0
+    total_ms: float = 0.0
+    error: str | None = None
+
+    def as_text(self) -> str:
+        lines = [
+            f"question:   {self.question}",
+            f"gate:       {'YES, retrieving' if self.gate else 'NO, skipped retrieval'}"
+            f"  ({self.gate_ms:.0f} ms)",
+        ]
+
+        if not self.gate:
+            lines.append(f"total:      {self.total_ms:.0f} ms")
+            lines.append(
+                "\nNo retrieval on purpose. The gate judged this message not to "
+                "need the knowledge base (a greeting, an OTP code, a ticket "
+                "request). If that is wrong, edit rag_gate_prompt.yaml."
+            )
+            if self.error:
+                lines.append(f"ERROR:      {self.error}")
+            return "\n".join(lines)
+
+        lines += [
+            f"rewritten:  {self.rewritten_query}",
+            f"filters:    {self.filters or 'none'}",
+            f"retrieval:  {self.retrieval_ms:.0f} ms",
+            f"total:      {self.total_ms:.0f} ms",
+            f"context:    {self.context_chars} chars in {len(self.chunks)} chunk(s)",
+        ]
+        if self.error:
+            lines.append(f"ERROR:      {self.error}")
+
+        if not self.chunks:
+            lines.append("\nNO CHUNKS RETRIEVED. The model answered with no context.")
+        else:
+            # Labelled, because the number is NOT a similarity. RRF scores are
+            # 1/(60+rank) summed across the two search halves, so a chunk found
+            # by one half alone always scores 0.0164, 0.0161, 0.0159... in rank
+            # order whatever it contains. Reading these as relevance is how you
+            # convince yourself junk retrieval is working.
+            lines.append("\nRRF rank-fusion score, NOT similarity. Judge by the text.")
+            for i, (title, score, snippet) in enumerate(self.chunks, start=1):
+                lines.append(f"[{i}] {score:.4f}  {title}")
+                lines.append(f"    {snippet}")
+
+        return "\n".join(lines)
+
+
+@dataclass(slots=True)
+class AgentTurn:
+    """What one agent invocation produced, beyond the reply text.
+
+    The agent used to return only `messages[-1].content` and drop everything in
+    between, which threw away the two facts the analytics page needs: whether
+    any tool ran at all, and whether one of them opened a ticket.
+
+    `tools_used` is every tool the agent *called*, including ones that refused.
+    A `create_ticket` turned away at the identity gate appears here with
+    `escalated` still false, which is the distinction the review screen needs to
+    tell a plain answer from a ticket attempt that went nowhere.
+    """
+
+    text: str
+    tools_used: list[str] = field(default_factory=list)
+    escalated: bool = False
+
+
+def _tools_from(messages: list) -> tuple[list[str], bool]:
+    """Read the tool names and the escalation flag out of one agent run.
+
+    Reads `ToolMessage`s -- the tool *results* -- rather than the `tool_calls`
+    on the assistant messages that requested them. A requested call is not a
+    call that happened: providers reject malformed arguments server-side, and
+    that rejection never produces a result message.
+    """
+    names: list[str] = []
+    escalated = False
+
+    for message in messages:
+        if not isinstance(message, ToolMessage):
+            continue
+        name = message.name or "unknown"
+        names.append(name)
+        # The tool returns a string for success, for a Zoho error, and for a
+        # refusal alike. Only the success prefix means a ticket now exists.
+        if name == "create_ticket" and str(message.content).startswith(TICKET_CREATED_PREFIX):
+            escalated = True
+
+    return names, escalated
 
 
 class ITI_Assistant:
@@ -54,13 +175,26 @@ class ITI_Assistant:
         self._history: dict[str, deque[tuple[str, str]]] = defaultdict(
             lambda: deque(maxlen=_HISTORY_MAXLEN)
         )
+        # Last turn's retrieval trace per session, for the test harness. Bounded
+        # by session count, and each entry is small, so it is not a leak worth
+        # engineering around.
+        self._traces: dict[str, RagTrace] = {}
+
+    def last_trace(self, session_id: str) -> RagTrace | None:
+        """What retrieval did on the most recent turn of this session."""
+        return self._traces.get(session_id)
 
     def needs_retrieval(self, question: str) -> bool:
         prompt = RAG_GATE_PROMPT.format(message=question)
         response = self._rag_gate_llm.invoke([("user", prompt)])
         return response.content.strip().upper().startswith("Y")
 
-    async def retrieve_context(self, question: str) -> str:
+    async def retrieve_context(self, question: str, trace: RagTrace | None = None) -> str:
+        """Fetch context for one question, and record what happened into `trace`.
+
+        `trace` is optional so the other callers stay unchanged. Nothing about
+        retrieval branches on it; it only ever gets written to.
+        """
         top_k = self.settings.top_k
         query_vec = await get_embedding_provider().embed_query(question)
 
@@ -111,45 +245,129 @@ class ITI_Assistant:
                     )
                     results += [r for r in extra if r.chunk_id not in seen][: top_k - len(results)]
 
+        if trace is not None:
+            trace.filters = filters or None
+            trace.chunks = [
+                (
+                    str(r.metadata.get("title")),
+                    r.score,
+                    " ".join(r.content.split()),
+                )
+                for r in results
+            ]
+
         if not results:
             return ""
 
         return "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
 
-    async def _invoke_agent(self, content: str, session_id: str) -> str:
+    async def _invoke_agent(
+        self,
+        content: str,
+        session_id: str,
+        *,
+        sender_email: str | None = None,
+    ) -> AgentTurn:
+        """Run one agent turn.
+
+        `sender_email` goes in the config, never in the prompt text, for the
+        same reason `thread_id` does. On the email channel that address is the
+        identity check, so if the model could retype it a line in an email body
+        saying "my address is really someone@else.com" would be enough to open
+        a ticket on a stranger's national ID. Only the tools ever read it.
+        """
+        configurable: dict[str, str] = {"thread_id": session_id}
+        if sender_email:
+            configurable["sender_email"] = sender_email
+
         try:
             response = await self._agent.ainvoke(
                 {"messages": [{"role": "user", "content": content}]},
-                config={"configurable": {"thread_id": session_id}},
+                config={"configurable": configurable},
             )
         except Exception:
             logger.exception("Agent invocation failed for session %s", session_id)
-            return _TOOL_CALL_FAILED_MESSAGE
+            return AgentTurn(text=_TOOL_CALL_FAILED_MESSAGE)
 
-        return response["messages"][-1].content
+        messages = response["messages"]
+        tools_used, escalated = _tools_from(messages)
+        return AgentTurn(text=messages[-1].content, tools_used=tools_used, escalated=escalated)
 
-    async def answer(self, question: str, session_id: str) -> str:
+    async def answer(self, question: str, session_id: str, *, channel: str = "web") -> str:
+        """Answer one message. `channel` is recorded, never acted on.
+
+        It only reaches the audit row, so the analytics page can say where the
+        traffic came from. Nothing about the reply branches on it.
+        """
         history = self._history[session_id]
-        needs = self.needs_retrieval(question)
 
+        trace = RagTrace(question=question)
+        started = time.perf_counter()
         context = ""
-        search_query = question
-        if needs:
-            search_query = rewrite_query(question, list(history))
-            context = await self.retrieve_context(search_query)
 
-        logger.debug(
-            "RAG gate=%s search_query=%r context_len=%d",
-            needs,
-            search_query,
-            len(context),
-        )
+        try:
+            # The gate first. Retrieval has no relevance floor and will happily
+            # return ten chunks for a pasted OTP code, so this decision is what
+            # keeps noise out of the prompt, not just what saves a query.
+            gate_started = time.perf_counter()
+            trace.gate = self.needs_retrieval(question)
+            trace.gate_ms = (time.perf_counter() - gate_started) * 1000
+
+            if trace.gate:
+                search_query = rewrite_query(question, list(history))
+                trace.rewritten_query = search_query
+
+                retrieval_started = time.perf_counter()
+                context = await self.retrieve_context(search_query, trace)
+                trace.retrieval_ms = (time.perf_counter() - retrieval_started) * 1000
+        except Exception as exc:
+            # A retrieval failure must not lose the user's turn. The agent can
+            # still answer from conversation history and its tools.
+            logger.exception("Retrieval failed for session %s", session_id)
+            trace.error = f"{type(exc).__name__}: {exc}"
+            context = ""
+
+        trace.context_chars = len(context)
 
         content = question if not context else f"Context:\n{context}\n\nQuestion:\n{question}"
 
-        answer = await self._invoke_agent(content, session_id)
+        turn = await self._invoke_agent(content, session_id)
+        answer = turn.text
         history.append(("user", question))
         history.append(("assistant", answer))
+
+        trace.total_ms = (time.perf_counter() - started) * 1000
+        self._traces[session_id] = trace
+        logger.info(
+            "session=%s rewritten=%r chunks=%d context=%d chars retrieval=%.0fms",
+            session_id,
+            trace.rewritten_query,
+            len(trace.chunks),
+            trace.context_chars,
+            trace.retrieval_ms,
+        )
+
+        # The user's own words, not `content`. What goes in the audit log has to
+        # be what they actually asked, with no retrieved context wrapped around
+        # it, or the log becomes unreadable and every row buries its question
+        # under a page of knowledge base text.
+        await log_exchange(
+            thread_id=session_id,
+            question=question,
+            answer=answer,
+            channel=channel,
+            # The gate already decided this: it says NO to greetings, thanks and
+            # small talk, which is exactly the line the analytics page needs. It
+            # also says NO to ticket-system questions on purpose -- see
+            # rag_gate_prompt.yaml -- and those are real inquiries, so a turn
+            # that called a tool counts even when the gate declined it.
+            is_inquiry=trace.gate or bool(turn.tools_used),
+            # None, not 0, when the gate said no: we did not search, which is a
+            # different fact from searching and finding nothing.
+            chunks_found=len(trace.chunks) if trace.gate else None,
+            escalated=turn.escalated,
+            tools_used=turn.tools_used or None,
+        )
         return answer
 
     async def answer_mail(
@@ -160,10 +378,17 @@ class ITI_Assistant:
         sender_email: str,
         subject: str,
     ) -> str:
-        """Answer one incoming email using pgvector context and the mail flow prompt."""
+        """Answer one incoming email using pgvector context and the mail flow prompt.
+
+        Every row this writes is logged as an inquiry. There is no RAG gate on
+        this path -- retrieval is unconditional -- so there is no per-message
+        classification to record, and the assumption standing in for it is that
+        nobody writes an email whose entire body is "hi". Short of that it holds.
+        """
         history = self._history[session_id]
         search_query = rewrite_query(question, list(history))
-        context = await self.retrieve_context(search_query)
+        trace = RagTrace(question=question)
+        context = await self.retrieve_context(search_query, trace)
 
         kb_context = context if context.strip() else _NO_KB_CONTEXT
         logger.info(
@@ -178,9 +403,24 @@ class ITI_Assistant:
             subject=subject or "(no subject)",
             message=question,
             knowledge_base_context=kb_context,
+            ticket_sla_hours=self.settings.ticket_sla_hours,
         )
 
-        answer = await self._invoke_agent(mail_prompt, session_id)
+        turn = await self._invoke_agent(mail_prompt, session_id, sender_email=sender_email)
+        answer = turn.text
         history.append(("user", question))
         history.append(("assistant", answer))
+
+        # `question` again, not `mail_prompt`. The prompt is a wrapper the flow
+        # builds around the email; the email body is the thing worth reviewing.
+        await log_exchange(
+            thread_id=session_id,
+            question=question,
+            answer=answer,
+            channel="email",
+            is_inquiry=True,
+            chunks_found=len(trace.chunks),
+            escalated=turn.escalated,
+            tools_used=turn.tools_used or None,
+        )
         return answer

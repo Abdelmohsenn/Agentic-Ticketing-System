@@ -62,6 +62,31 @@ def thread_id_from(config: RunnableConfig | None) -> str | None:
     return str(thread_id)
 
 
+def sender_email_from(config: RunnableConfig | None) -> str | None:
+    """The address this message genuinely arrived from, lower-cased.
+
+    Travels through the config for the same reason `thread_id` does, and it
+    matters more here. In the email channel this address IS the identity check:
+    a user whose ITI record holds the address they mailed from has proved they
+    can read that inbox, which is exactly what an OTP proves, so no code is
+    sent. If the model could choose the value, a line in the email body saying
+    "my address is really someone.else@iti.gov.eg" would be enough to open a
+    ticket in a stranger's name.
+
+    Only the email channel sets it. Every other channel gets None, which means
+    no address matching happens and the OTP path applies as normal.
+    """
+    if not config:
+        return None
+
+    configurable = config.get("configurable") or {}
+    sender = configurable.get("sender_email")
+    if sender is None or str(sender).strip() == "":
+        return None
+
+    return str(sender).strip().lower()
+
+
 # ----------------------------------------------------------------------
 # Tool inputs
 # ----------------------------------------------------------------------

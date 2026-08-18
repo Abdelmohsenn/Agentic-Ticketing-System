@@ -11,7 +11,6 @@ from datetime import UTC, date, datetime, timedelta
 from app.core.config import get_settings
 from app.models import OtpCodeTable, UserTable
 from app.rag.models import Document, DocumentChunk
-from app.schemas import Ticket
 
 EMBEDDING_DIM = get_settings().embedding_dim
 
@@ -64,30 +63,6 @@ def make_otp_code(
         code=code,
         sent_to=sent_to,
         expires_at=expires_at if expires_at is not None else utc_now() + expires_in,
-    )
-
-
-def make_ticket(
-    ticket_id: str = "ZOHO-1001",
-    national_id: str = NATIONAL_ID,
-    *,
-    status: str = "open",
-    category: str = "application",
-    subject: str = "Cannot upload transcript",
-    content: str = "The upload button does nothing.",
-    source: str = "web",
-    program_name: str | None = "Undergraduate 2026",
-) -> Ticket:
-    """A ticket shaped as it would arrive from Zoho Desk."""
-    return Ticket(
-        ticket_id=ticket_id,
-        user_national_id=national_id,
-        category=category,
-        subject=subject,
-        content=content,
-        status=status,
-        source=source,
-        program_name=program_name,
     )
 
 

@@ -37,7 +37,7 @@ if str(_SRC) not in sys.path:
 from sqlalchemy import text
 
 from app.agent.tools._session import session_factory
-from app.agent.tools.definitions import _get_tickets_from_db_impl
+from app.agent.tools.definitions import _get_my_tickets_impl
 from app.agent.tools.verification import (
     _request_otp_impl,
     _verify_otp_impl,
@@ -71,7 +71,7 @@ def step(number: int, title: str) -> None:
 
 async def main(national_id: str) -> int:
     step(1, "tickets before verifying (expect REFUSED)")
-    before = await _get_tickets_from_db_impl(national_id, config=cfg(THREAD))
+    before = await _get_my_tickets_impl(national_id, config=cfg(THREAD))
     print(before)
     if not before.startswith("REFUSED"):
         print("\nPROBLEM: the gate let this through. Stopping.")
@@ -90,14 +90,14 @@ async def main(national_id: str) -> int:
     print(await _verify_otp_impl(national_id, code, config=cfg(THREAD)))
 
     step(4, "tickets after verifying (expect real data)")
-    after = await _get_tickets_from_db_impl(national_id, config=cfg(THREAD))
+    after = await _get_my_tickets_impl(national_id, config=cfg(THREAD))
     print(after)
     if after.startswith("REFUSED"):
         print("\nPROBLEM: still refused after a correct code.")
         return 1
 
     step(5, "a different conversation (expect REFUSED)")
-    other = await _get_tickets_from_db_impl(national_id, config=cfg(OTHER_THREAD))
+    other = await _get_my_tickets_impl(national_id, config=cfg(OTHER_THREAD))
     print(other)
     if not other.startswith("REFUSED"):
         print("\nPROBLEM: verification leaked into another conversation.")

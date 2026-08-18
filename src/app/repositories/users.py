@@ -1,5 +1,18 @@
 """User repository.
 
+READ-ONLY from application code. `users` stands in for ITI's own users table,
+which we do not own, so nothing under `src/` may insert, update or delete a
+row here. `create_user`, `update_user` and `delete_user` remain for test
+fixtures and are not to be called from a production path.
+
+The last writer was the Zoho adapter, which created a stub user for anyone
+filing a ticket, because `tickets.user_national_id` was a foreign key. That
+table is gone and so is the write. A person with no row here can still open a
+ticket; they are a one-time submitter and are stored nowhere on our side.
+
+Being in this table is what makes someone verifiable: `request_otp` sends a
+code to the email on their row, so only these people can read ticket history.
+
 Every function takes the session as its first argument and flushes rather than
 commits — the caller owns the transaction boundary (see `app.core.db.session_scope`
 or the FastAPI `get_session` dependency). That keeps several repository calls
@@ -143,8 +156,11 @@ async def update_user(
 
 
 async def delete_user(session: AsyncSession, national_id: str) -> bool:
-    """Delete a user and, by cascade, their tickets, chats, messages and
-    summaries. Returns False if the user did not exist."""
+    """Delete a user and, by cascade, their OTP rows and summary.
+
+    Test fixtures only. `users` is read-only to application code; see the
+    module docstring. Returns False if the user did not exist.
+    """
     user = await session.get(UserTable, national_id)
     if user is None:
         return False
