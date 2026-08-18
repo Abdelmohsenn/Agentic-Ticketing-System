@@ -321,7 +321,16 @@ class VoiceSession:
         self._question_parts.clear()
         self._answer_parts.clear()
 
-        await log_exchange(thread_id=self._thread_id, question=question, answer=answer)
+        # No is_inquiry: this agent talks to Gemini Live directly and never runs
+        # the RAG gate, so nothing here has classified the turn. The column stays
+        # NULL and the analytics page counts these separately rather than
+        # guessing, which would quietly skew every number on it.
+        await log_exchange(
+            thread_id=self._thread_id,
+            question=question,
+            answer=answer,
+            channel="voice",
+        )
 
     def _since_turn_start(self) -> float | None:
         if self._turn_started is None:

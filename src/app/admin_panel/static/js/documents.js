@@ -13,6 +13,7 @@
  */
 
 import {
+  addTrack,
   ApiError,
   deleteTrack,
   listTracks,
@@ -204,6 +205,20 @@ async function commitRename(row, trackEl) {
   }
 }
 
+/** Re-count a scope's tracks and word the heading as buildScope does. */
+function updateScopeCount(scopeEl) {
+  const section = scopeEl.closest(".scope");
+  if (!section) return;
+
+  const remaining = section.querySelectorAll(".track").length;
+  const countEl = section.querySelector("[data-scope-count]");
+  // Worded as buildScope words it, or the heading reads "5" where every other
+  // scope reads "5 tracks".
+  if (countEl) {
+    countEl.textContent = `${remaining} track${remaining === 1 ? "" : "s"}`;
+  }
+}
+
 async function confirmDelete(row, trackEl) {
   // A confirm() rather than a quiet delete: this removes a track's whole
   // description and its uploaded document, and the panel offers no way back --
@@ -221,23 +236,15 @@ async function confirmDelete(row, trackEl) {
   try {
     const result = await deleteTrack(row.track_id);
 
-    // Drop the row, and the scope with it once it holds nothing. Re-fetching
-    // the whole list would collapse every open scope and lose the admin's
-    // place in it.
+    // Drop the row in place. Re-fetching the whole list would collapse every
+    // open scope and lose the admin's place in it.
+    //
+    // An emptied scope stays on the page, because its add form is the only way
+    // to put a track back into it -- removing the section would make deleting
+    // a scope's last track a one-way door.
     const scopeEl = trackEl.closest("[data-scope-body]");
     trackEl.remove();
-
-    const section = scopeEl?.closest(".scope");
-    if (section) {
-      const remaining = section.querySelectorAll(".track").length;
-      const countEl = section.querySelector("[data-scope-count]");
-      // Worded as buildScope words it, or the heading reads "5" where every
-      // other scope reads "5 tracks".
-      if (countEl) {
-        countEl.textContent = `${remaining} track${remaining === 1 ? "" : "s"}`;
-      }
-      if (!remaining) section.remove();
-    }
+    if (scopeEl) updateScopeCount(scopeEl);
 
     showBanner(
       result.applies || `Deleted "${result.track}".`,
@@ -294,6 +301,47 @@ function buildTrack(row) {
   return trackEl;
 }
 
+async function submitNewTrack(scopeName, scopeEl) {
+  const input = scopeEl.querySelector("[data-add-name]");
+  const button = scopeEl.querySelector("[data-add-submit]");
+  const name = input.value.trim();
+  if (!name) return;
+
+  input.disabled = true;
+  button.disabled = true;
+
+  try {
+    const result = await addTrack(name, scopeName);
+
+    // Appended rather than re-fetched, for the same reason delete removes its
+    // row in place: reloading would collapse every open scope and lose where
+    // the admin was. The row is built from the server's answer, so its
+    // track_id is the one the server allocated.
+    const list = scopeEl.querySelector("[data-tracks]");
+    list.append(
+      buildTrack({
+        track_id: result.track_id,
+        track: result.track,
+        category: result.category,
+        document: null,
+        job: null,
+      })
+    );
+    updateScopeCount(scopeEl);
+
+    input.value = "";
+    showBanner(result.applies || `Added "${result.track}".`, "warn");
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not add this track.";
+    showBanner(message, "error");
+  } finally {
+    input.disabled = false;
+    button.disabled = false;
+    input.focus();
+  }
+}
+
 function buildScope(name, rows, index) {
   const scopeEl = scopeTemplate.content.firstElementChild.cloneNode(true);
 
@@ -303,6 +351,13 @@ function buildScope(name, rows, index) {
 
   const list = scopeEl.querySelector("[data-tracks]");
   for (const row of rows) list.append(buildTrack(row));
+
+  scopeEl.querySelector("[data-add-form]").addEventListener("submit", (event) => {
+    // The form exists for the Enter key and the required-field check; the
+    // page never navigates, so the default submit has to be stopped.
+    event.preventDefault();
+    submitNewTrack(name, scopeEl);
+  });
 
   const toggle = scopeEl.querySelector(".scope-toggle");
   toggle.addEventListener("click", () => {

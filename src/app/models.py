@@ -2,17 +2,19 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     Date,
     DateTime,
     ForeignKey,
     Index,
+    SmallInteger,
     String,
     Text,
     UniqueConstraint,
     func,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
@@ -181,15 +183,22 @@ class OtpVerificationTable(Base):
 class InquiryTable(Base):
     """Every question the bot answered, with the answer it gave.
 
-    An audit log for IT support to review how well retrieval is doing. Flat on
-    purpose: no user link and no channel column. Most people asking a question
-    are never identified, so a user column would be null for the majority and
-    would imply a join that cannot be made.
+    An audit log for IT support to review how well retrieval is doing, and the
+    table the admin analytics page counts.
+
+    Still no user link. Most people asking a question are never identified, so
+    a user column would be null for the majority and would imply a join that
+    cannot be made. `channel` is different and is recorded: every row has one,
+    and without it a null `is_inquiry` is indistinguishable from a bug.
 
     `thread_id` groups the rows of one conversation. It is a plain indexed
     string, deliberately NOT a foreign key: threads come from WhatsApp,
     Messenger, email and the web widget, and there is no table holding all of
     them. Duplicates are normal, one row per exchange.
+
+    The five trailing columns are what the turn already knew and used to throw
+    away. They are all nullable or defaulted, so rows written before they
+    existed stay valid and read back as "not classified".
     """
 
     __tablename__ = "inquiries"
@@ -201,6 +210,65 @@ class InquiryTable(Base):
     question: Mapped[str] = mapped_column(Text())
     answer: Mapped[str] = mapped_column(Text())
     asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+    # Which surface the exchange came in on: web, whatsapp, messenger, email,
+    # voice. Nullable only for rows written before this column existed.
+    channel: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
+
+    # Did this turn carry a real question, as opposed to "hi" or "thanks"?
+    #
+    # This is the RAG gate's answer (app.assistant.needs_retrieval), which runs
+    # on every turn anyway to decide whether to retrieve, widened to count
+    # ticket-system questions the gate deliberately rejects. NULL means nothing
+    # classified this turn -- the voice agent has no gate -- and NULL is counted
+    # separately on the analytics page rather than folded into either side.
+    is_inquiry: Mapped[bool | None] = mapped_column(Boolean(), nullable=True, index=True)
+
+    # How many chunks retrieval returned. 0 is a real answer (we searched and
+    # found nothing); NULL means we never searched.
+    chunks_found: Mapped[int | None] = mapped_column(SmallInteger(), nullable=True)
+
+    # This turn opened a Zoho ticket, so the knowledge base did not settle it.
+    escalated: Mapped[bool] = mapped_column(
+        Boolean(), nullable=False, server_default=text("false")
+    )
+
+    # The tool names the agent called, e.g. ["request_otp", "create_ticket"].
+    # Kept because "escalated is false" alone cannot tell a plain answer from a
+    # ticket attempt that was refused at the identity gate.
+    tools_used: Mapped[list[str] | None] = mapped_column(JSONB(), nullable=True)
+
+
+class TicketEventTable(Base):
+    """One row each time the agent created a ticket in Zoho Desk.
+
+    NOT a mirror of the tickets table that migration 5e82cf5ec9e3 dropped, and
+    it must never grow into one. There is no status, no resolution, no
+    updated_at: a row here is an immutable record that at a point in time we
+    called Zoho and it said yes. Zoho remains the only place that knows what a
+    ticket *is* now, so there is nothing here that can drift out of date.
+
+    It exists for two things the Zoho API cannot give us: a count of the tickets
+    *this agent* opened, separate from everything support staff filed by hand,
+    and the `thread_id` link back to the conversation that caused it.
+    """
+
+    __tablename__ = "ticket_events"
+
+    event_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
+    )
+    # Zoho's own id, so a row here can be resolved against the live ticket.
+    zoho_ticket_id: Mapped[str] = mapped_column(String(64))
+    # The human-facing number. Nullable because Zoho has returned a created
+    # ticket without one, and losing the whole event over a missing label would
+    # be worse than recording it incomplete.
+    ticket_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    thread_id: Mapped[str] = mapped_column(String(128), index=True)
+    classification: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now(), index=True
+    )
 
 
 class UserSummaryTable(Base):

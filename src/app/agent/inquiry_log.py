@@ -39,12 +39,27 @@ def _clip(text: str) -> str:
     return text[: _MAX_CHARS - len(_TRUNCATED)] + _TRUNCATED
 
 
-async def log_exchange(*, thread_id: str, question: str, answer: str) -> None:
+async def log_exchange(
+    *,
+    thread_id: str,
+    question: str,
+    answer: str,
+    channel: str | None = None,
+    is_inquiry: bool | None = None,
+    chunks_found: int | None = None,
+    escalated: bool = False,
+    tools_used: list[str] | None = None,
+) -> None:
     """Write one Q&A pair. Never raises, never blocks the reply.
 
     Silently does nothing when either side is empty. A turn with no question or
     no answer is a greeting, an interruption, or a dropped connection, and a
     half-empty row is noise in a table someone has to read.
+
+    Everything after `answer` is what the caller observed about its own turn,
+    and every one of it defaults to "unknown". That is what lets a channel adopt
+    these one at a time: the voice agent has no RAG gate and passes none of
+    them, and its rows say so rather than claiming a classification nobody made.
     """
     question = (question or "").strip()
     answer = (answer or "").strip()
@@ -58,6 +73,11 @@ async def log_exchange(*, thread_id: str, question: str, answer: str) -> None:
                 thread_id=thread_id,
                 question=_clip(question),
                 answer=_clip(answer),
+                channel=channel,
+                is_inquiry=is_inquiry,
+                chunks_found=chunks_found,
+                escalated=escalated,
+                tools_used=tools_used,
             )
     except Exception:
         logger.exception("Could not log inquiry for thread %s", thread_id)

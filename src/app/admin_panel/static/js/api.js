@@ -139,6 +139,21 @@ export function renameTrack(trackId, name) {
 }
 
 /**
+ * Create a track. The server allocates its Track_ID and returns it, which is
+ * what a document upload for the new track needs.
+ *
+ * The track starts empty: a name and a scope, and no content until a brochure
+ * is uploaded for it.
+ */
+export function addTrack(name, category) {
+  return request("/admin/tracks/add_track", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, category }),
+  });
+}
+
+/**
  * Remove one track, along with whatever document was uploaded for it.
  *
  * No body: DELETE says everything the server needs. The tracks that remain
@@ -151,4 +166,35 @@ export function deleteTrack(trackId) {
 /** How the last upload for this track is getting on. */
 export function trackJob(trackId) {
   return request(`/admin/tracks/${trackId}/job`);
+}
+
+/**
+ * The headline counts and the daily series for the last `days` days.
+ *
+ * `answered_estimated` is named that way on the wire because it is inferred,
+ * not measured -- keep the caveat on it wherever it is shown.
+ */
+export function analyticsStats(days = 30) {
+  return request(`/admin/analytics/stats?days=${encodeURIComponent(days)}`);
+}
+
+/**
+ * One page of logged exchanges, newest first. Returns {items, count, total},
+ * where `total` counts everything matching the filters, not just this page.
+ */
+export function analyticsMessages({ limit = 50, offset = 0, q = "", channel = "", onlyInquiries = false, days = 0 } = {}) {
+  const params = new URLSearchParams({ limit, offset });
+  // Only sent when set: an empty q= would still reach the server as a filter
+  // and make it run a LIKE over every row for nothing.
+  if (q) params.set("q", q);
+  if (channel) params.set("channel", channel);
+  if (onlyInquiries) params.set("only_inquiries", "true");
+  if (days) params.set("days", days);
+
+  return request(`/admin/analytics/messages?${params}`);
+}
+
+/** Every exchange in one conversation, oldest first, plus its tickets. */
+export function analyticsThread(threadId) {
+  return request(`/admin/analytics/threads/${encodeURIComponent(threadId)}`);
 }

@@ -46,12 +46,20 @@ from app.agent.tools.verification import (
     thread_id_from,
     verify_otp_tool,
 )
+from app.core.db import session_scope
 from app.mail.otp import mask_email
 from app.auth import otp_service
+from app.repositories import ticket_events as ticket_event_repo
 from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
 logger = logging.getLogger(__name__)
+
+# How a successful creation announces itself. A constant rather than an inline
+# literal because `app.assistant` matches on it to decide whether the turn
+# escalated: this tool also returns strings for a refusal and for a Zoho error,
+# and only this one means a ticket exists.
+TICKET_CREATED_PREFIX = "Ticket created successfully."
 
 # What the model is told when the chat has not passed an OTP. Phrased as an
 # instruction because the model reads it as a tool result and decides what to
@@ -624,6 +632,42 @@ async def _resolve_contact(
     return _Contact(contact_name=contact_name or "", email=email or "", phone=phone or "")
 
 
+async def _record_ticket_event(
+    *,
+    zoho_ticket_id: str,
+    ticket_number: str | None,
+    classification: str | None,
+    config: RunnableConfig | None,
+) -> None:
+    """Note locally that we created this ticket. Never raises.
+
+    Analytics only -- it feeds the admin panel's ticket count and links the
+    ticket back to the conversation. Zoho has already accepted the ticket by the
+    time this runs, so a failure here must not turn a created ticket into an
+    error string for the user. It is logged and swallowed, the same bargain
+    `log_exchange` makes.
+    """
+    thread_id = thread_id_from(config)
+    if thread_id is None:
+        # Programmatic callers (handle_create_ticket) run without a config. The
+        # ticket is real either way, but with no thread there is nothing to link
+        # it to, and a placeholder would corrupt the per-conversation counts.
+        logger.info("Ticket %s created with no thread_id; not recorded locally", zoho_ticket_id)
+        return
+
+    try:
+        async with session_scope(_session_factory) as session:
+            await ticket_event_repo.log_ticket_event(
+                session,
+                zoho_ticket_id=zoho_ticket_id,
+                thread_id=thread_id,
+                ticket_number=ticket_number,
+                classification=classification,
+            )
+    except Exception:
+        logger.exception("Could not record ticket event for %s", zoho_ticket_id)
+
+
 async def _create_ticket_impl(
     subject: str,
     description: str,
@@ -682,7 +726,14 @@ async def _create_ticket_impl(
         ticket_number = result.get("ticketNumber")
         status = result.get("status", "Open")
 
-        return f"Ticket created successfully. Ticket ID: {ticket_id}, Ticket Number: {ticket_number}, Status: {status}"
+        await _record_ticket_event(
+            zoho_ticket_id=str(ticket_id),
+            ticket_number=str(ticket_number) if ticket_number else None,
+            classification=classification.value,
+            config=config,
+        )
+
+        return f"{TICKET_CREATED_PREFIX} Ticket ID: {ticket_id}, Ticket Number: {ticket_number}, Status: {status}"
 
     except ZohoAdapterError as e:
         logger.error("Ticket creation failed: %s", e)

@@ -20,6 +20,7 @@ selected provider, the mailer raises MailNotConfiguredError, and so on).
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -30,9 +31,22 @@ class MissingConfigError(RuntimeError):
     """One or more variables are absent from .env, or cannot be parsed."""
 
 
+# The repo root, four levels up from src/app/core/config.py.
+#
+# Anchored to this file rather than left as the relative ".env", because a
+# relative path is resolved against the working directory: running uvicorn from
+# `src/` -- which is what the admin panel's own docstring tells you to do --
+# found no .env at all and reported every required variable as missing, which
+# reads like a broken .env rather than a wrong directory.
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
 class Settings(BaseSettings):
+    # Both paths, in that order: the repo's own .env always loads, and a .env in
+    # whatever directory you launched from still wins over it, so per-run
+    # overrides keep working.
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_REPO_ROOT / ".env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
