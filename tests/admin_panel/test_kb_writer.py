@@ -179,11 +179,26 @@ def test_a_write_that_would_lose_a_track_is_refused(
     kb_copy: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The count gate is the backstop against a bug in this module rather than
-    in the model output."""
-    monkeypatch.setattr(kb, "EXPECTED_TRACKS", 33)
-    original = kb_copy.read_text(encoding="utf-8")
+    in the model output.
 
-    with pytest.raises(kb.KbError, match="expected 33"):
+    The count comes from the file the write started from, so this simulates
+    what it exists to catch: something dropping a track between load and write.
+    """
+    original = kb_copy.read_text(encoding="utf-8")
+    real_count = kb._count_tracks
+    calls = {"n": 0}
+
+    def count_then_lose_one(data):
+        # The first call is the "before" reading. Every call after it is the
+        # gate checking the result, and reporting one fewer there is exactly
+        # what a bug that dropped a track mid-write would look like.
+        calls["n"] += 1
+        total = real_count(data)
+        return total if calls["n"] == 1 else total - 1
+
+    monkeypatch.setattr(kb, "_count_tracks", count_then_lose_one)
+
+    with pytest.raises(kb.KbError, match="expected 32"):
         kb.replace_track(TARGET_ID, NEW_SECTIONS, kb_copy)
 
     assert kb_copy.read_text(encoding="utf-8") == original
