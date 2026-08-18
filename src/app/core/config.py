@@ -73,6 +73,13 @@ class Settings(BaseSettings):
     otp_max_per_day: int = Field(alias="OTP_MAX_PER_DAY")
     otp_verified_ttl_minutes: int = Field(alias="OTP_VERIFIED_TTL_MINUTES")
 
+    # --- Ticket policy ---
+    # The turnaround quoted to a user when their ticket is opened. It lives
+    # here because it is a promise the support team has to keep: changing it
+    # must not mean editing a prompt, and it must be written down in exactly
+    # one place rather than in each channel's YAML.
+    ticket_sla_hours: int = Field(alias="TICKET_SLA_HOURS")
+
     # =====================================================================
     # OPTIONAL. These sit inside blocks you comment out in .env, so they
     # have to survive being absent. Nothing fails silently: the code that
