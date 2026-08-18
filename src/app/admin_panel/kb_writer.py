@@ -29,6 +29,10 @@ BACKUP_DIR = _DATA_DIR / "kb_backups"
 
 EXPECTED_TRACKS = 32
 ID_KEY = "Track_ID"
+
+# Top level of the knowledge base: the highest Track_ID ever issued, so that a
+# deleted id is never handed to a different track.
+LAST_ID_KEY = "Last_Track_ID"
 KEEP_BACKUPS = 20
 
 
@@ -72,6 +76,28 @@ def list_tracks(path: Path | None = None) -> list[dict]:
                     {"track_id": track.get(ID_KEY), "category": folder, "track": name}
                 )
     return rows
+
+
+def next_track_id(data: dict) -> int:
+    """One past the highest id ever used, not the lowest free one.
+
+    Deleting a track leaves a gap, and filling it would hand a new track the id
+    of a deleted one -- along with any track_NN.pdf still named after it, and
+    any chunk in the vector store still tagged with it. So the highest id ever
+    issued is remembered in the file, under LAST_ID_KEY: the tracks alone
+    cannot say, because deleting the highest one lowers their maximum again.
+    """
+    used = [
+        track[ID_KEY]
+        for tracks in data["Scope"].values()
+        if isinstance(tracks, dict)
+        for track in tracks.values()
+        if isinstance(track, dict) and isinstance(track.get(ID_KEY), int)
+    ]
+    high_water = data.get(LAST_ID_KEY)
+    if not isinstance(high_water, int):
+        high_water = 0
+    return max([*used, high_water], default=0) + 1
 
 
 def find_track(data: dict, track_id: int) -> tuple[str, str, dict]:
@@ -133,22 +159,32 @@ def _check_invariants(
     name: str,
     *,
     before: int,
-    expect_present: bool = True,
+    delta: int = 0,
+    require_overview: bool = False,
 ) -> None:
     """Refuse a write that would not still be the knowledge base.
 
     Mirrors the admin panel's prompt writer, which will not write a file that
     has lost its system prompt.
 
-    expect_present=False is the delete case: the track is meant to be gone, and
-    one fewer than before is the correct count. Everything else still has to
-    hold, so a delete that removed two tracks is still refused.
+    delta is how many tracks the write is meant to add or remove: 0 to replace
+    or rename, -1 to delete, +1 to add. Stating it rather than inferring it
+    means a write that touched more tracks than it claimed is still refused,
+    whichever direction it went.
+
+    A track is expected to be present under `folder`/`name` afterwards unless
+    the write was a deletion.
+
+    require_overview belongs to replacement alone. A track added from the panel
+    starts empty on purpose, and renaming one must not be blocked by its being
+    empty -- but a *replacement* with no overview means the document extracted
+    to almost nothing and is about to blank a track that had content.
     """
     # Counted from the file this write started from, rather than a constant:
     # once a track can be added or deleted, any fixed number is wrong the
-    # moment someone uses those. What must hold is that the write changed the
-    # count by exactly what it claimed to.
-    expected = before if expect_present else before - 1
+    # moment someone uses those.
+    expected = before + delta
+    expect_present = delta >= 0
     total = _count_tracks(data)
     if total != expected:
         raise KbError(f"Result has {total} tracks, expected {expected}. Nothing written.")
@@ -169,7 +205,7 @@ def _check_invariants(
     if track.get(ID_KEY) != track_id:
         raise KbError(f"Track {name!r} lost its {ID_KEY}. Nothing written.")
 
-    if not track.get("Track Overview"):
+    if require_overview and not track.get("Track Overview"):
         raise KbError(
             f"The replacement for {name!r} has no Track Overview. This usually means "
             "little was extracted from the document. Nothing written."
@@ -218,7 +254,9 @@ def replace_track(track_id: int, sections: dict, path: Path | None = None) -> di
     existing[ID_KEY] = track_id
     existing.update(sections)
 
-    _check_invariants(data, track_id, folder, name, before=count_before)
+    _check_invariants(
+        data, track_id, folder, name, before=count_before, require_overview=True
+    )
 
     backup = backup_kb(path)
     write_atomic(data, path)
@@ -319,7 +357,7 @@ def delete_track(track_id: int, path: Path | None = None) -> dict:
     # later track down by one, and the uploaded documents are named after the
     # ID -- track_19.pdf would silently start describing what used to be
     # track 20. A gap costs nothing; a shift corrupts the link.
-    _check_invariants(data, track_id, folder, name, before=count_before, expect_present=False)
+    _check_invariants(data, track_id, folder, name, before=count_before, delta=-1)
 
     backup = backup_kb(path)
     write_atomic(data, path)
@@ -334,6 +372,77 @@ def delete_track(track_id: int, path: Path | None = None) -> dict:
         "backup": str(backup),
         "sections_deleted": sorted(track),
     }
+    
+def add_track(
+    folder: str,
+    name: str,
+    sections: dict | None = None,
+    path: Path | None = None,
+    track_id: int | None = None,
+) -> dict:
+    """Add a new track. Returns a summary of the change.
+
+    The track starts with no sections unless some are given: it is a shell
+    until a document is uploaded for it.
+
+    The id is allocated here rather than taken from the caller, so two adds
+    cannot pick the same number. Passing one explicitly is for tests.
+    """
+    path = path or KB_PATH
+    name = name.strip()
+    folder = folder.strip()
+    if not name:
+        raise KbError("A track name cannot be empty.")
+    if not folder:
+        raise KbError("A track needs a scope to sit under.")
+
+    data = load_kb(path)
+    count_before = _count_tracks(data)
+    track_id = track_id if track_id is not None else next_track_id(data)
+    sections = sections or {}
+
+    # Two tracks sharing an id would make find_track return whichever came
+    # first, so an upload meant for one would silently rewrite the other, and
+    # both would answer to the same track_NN.pdf.
+    try:
+        existing_folder, existing_name, _ = find_track(data, track_id)
+    except TrackNotFoundError:
+        pass
+    else:
+        raise KbError(
+            f"{ID_KEY} {track_id} is already used by {existing_name!r} "
+            f"in {existing_folder!r}."
+        )
+
+    if folder not in data["Scope"]:
+        data["Scope"][folder] = {}
+
+    if name in data["Scope"][folder]:
+        raise KbError(f"{folder!r} already has a track named {name!r}.")
+
+    data["Scope"][folder][name] = {ID_KEY: track_id, **sections}
+
+    # Remember the id even after this track is deleted, so the next add cannot
+    # be handed the same number.
+    previous_high = data.get(LAST_ID_KEY)
+    data[LAST_ID_KEY] = max(track_id, previous_high if isinstance(previous_high, int) else 0)
+
+    _check_invariants(data, track_id, folder, name, before=count_before, delta=1)
+
+    backup = backup_kb(path)
+    write_atomic(data, path)
+
+    logger.info(
+        "Added track %s (%s / %s); backup at %s", track_id, folder, name, backup.name
+    )
+    return {
+        "track_id": track_id,
+        "track": name,
+        "category": folder,
+        "backup": str(backup),
+        "sections_added": sorted(sections),
+    }
+    
 def restore_backup(backup: Path, path: Path | None = None) -> None:
     """Put a backup back. Validated before it lands, same as any other write."""
     path = path or KB_PATH
