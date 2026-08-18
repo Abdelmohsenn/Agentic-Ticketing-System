@@ -227,10 +227,10 @@ one file per table, with ready functions for you to call.
 Import the file, then call what you need:
 
 ```python
-from app.repositories import tickets, users
+from app.repositories import inquiries, users
 
 user = await users.get_user(session, "29801011234567")
-await tickets.save_ticket(session, zoho_ticket)
+await inquiries.log_inquiry(session, thread_id=tid, question=q, answer=a)
 ```
 
 A few things that are true for every function:
@@ -244,11 +244,16 @@ A few things that are true for every function:
   like `UserNotFoundError` from `app.repositories.errors` — not a scary
   SQLAlchemy one. Your session stays usable after.
 
-**Tickets are special.** We never create them here — Zoho owns tickets. Our
-table is just a copy. So there's no `create_ticket`; instead `save_ticket()`
-stores or updates Zoho's version, and you can call it as many times as Zoho
-sends the same ticket without problems. If you try to save a ticket for a user
-who isn't in our database, it errors — we don't invent fake users.
+**Tickets are not here at all.** Zoho Desk owns them outright. There is no
+`tickets` table and no ticket repository; everything goes through
+`app.ticketing.zoho`, and every read is a live API call. We used to keep a
+local copy, but a copy written once and never reconciled just drifts: a ticket
+a staff member resolves inside Zoho stays "Open" in a mirror forever.
+
+**`users` is read-only.** It stands in for ITI's real users table, which we
+don't own. Never insert, update, or delete from it in application code. A
+person who isn't in it can still open a ticket — they're a one-time submitter,
+and their details live on the Zoho ticket and nowhere else.
 
 ## Running the tests
 
