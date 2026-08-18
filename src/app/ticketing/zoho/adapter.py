@@ -1,16 +1,20 @@
 """
 adapter.py
 
-Zoho Desk ticket operations: create a new ticket, retrieve an existing one.
+Zoho Desk ticket operations: create a ticket, read one back, list a person's.
 
 Zoho Desk tickets require a contactId (not just a name/email typed into a
 field) — Contacts are their own object in Zoho Desk. So creating a ticket for
 someone we haven't seen before involves a "find or create contact" step first.
-This is handled internally here so callers (e.g. escalation/rules.py) only
-ever deal with plain applicant data, not Zoho's object model.
+This is handled internally here so callers only ever deal with plain applicant
+data, not Zoho's object model.
 
-This adapter also persists tickets to the local database after creating them
-in Zoho Desk, and can retrieve tickets from the database as a fallback.
+Zoho Desk is the ONLY store of tickets. There was a local `tickets` table
+mirroring them; it was dropped, because a copy we write once and never
+reconcile is a second source of truth that can only drift. A ticket edited or
+resolved by staff inside Zoho is invisible to a mirror. Every read here goes to
+the API, and there is no offline fallback: when Zoho is down we say so rather
+than serving a stale answer as if it were current.
 
 Zoho Desk Field Mapping:
 - subject, description, contactId: Standard Zoho fields
@@ -25,16 +29,11 @@ from __future__ import annotations
 import asyncio
 import logging
 from dataclasses import dataclass
-from datetime import UTC, datetime
 
 import httpx
 
 from app.core.config import get_settings
-from app.models import TicketTable
-from app.repositories import tickets as ticket_repo
-from app.schemas import Ticket
-
-from .auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
+from app.ticketing.zoho.auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
 
 logger = logging.getLogger(__name__)
 
@@ -265,17 +264,16 @@ class ZohoDeskAdapter:
     # Tickets
     # ------------------------------------------------------------------
 
-    async def create_ticket(self, ticket: TicketRequest, session=None) -> dict:
+    async def create_ticket(self, ticket: TicketRequest) -> dict:
         """
-        Creates a ticket in Zoho Desk and optionally saves it to the local database.
+        Creates a ticket in Zoho Desk.
 
         Looks up (or creates) the contact first, since Zoho requires a contactId
         rather than raw name/email on the ticket.
 
-        Args:
-            ticket: The ticket request data
-            session: Optional AsyncSession for database persistence. If provided,
-                     the ticket will be saved to the local database.
+        Nothing is written locally. The Zoho contact created here is the only
+        record of an unverified submitter, which is deliberate: they are a
+        one-time submitter and we do not keep them.
 
         Returns the created ticket's data (includes its Zoho ticket id/number).
         """
@@ -320,144 +318,21 @@ class ZohoDeskAdapter:
 
             zoho_data = response.json()
 
-        # Mirror the ticket locally so `get_tickets_from_db` has history to read.
-
-        if session is not None:
-            try:
-                await self._save_ticket_to_db(zoho_data, ticket, session)
-            except Exception:
-                logger.exception(
-                    "Zoho ticket %s was created but could not be saved locally; "
-                    "it will be missing from ticket history",
-                    zoho_data.get("id") or zoho_data.get("ticketNumber"),
-                )
-
         return zoho_data
 
-    async def _ensure_user_exists(self, ticket_request: TicketRequest, session) -> None:
+    async def get_ticket(self, ticket_id: str) -> dict:
         """
-        this function checks if a user with the given national_id exists in the database.
-        If not, it creates a new user record using the provided ticket_request data.
-        """
-        from app.repositories import users as user_repo
-        from app.repositories.errors import DuplicateUserError
+        Retrieves one ticket by its Zoho ticket ID, including its resolution.
 
-        national_id = ticket_request.personal_id
-        if not national_id:
-            return
-
-        # The email must be stored. It is the only address we can later send an
-        # identity code to, so a row saved without it can never be verified and
-        # that person can never read their own tickets again.
-        email = (ticket_request.email or "").strip()[:255] or None
-
-        existing = await user_repo.get_user(session, national_id)
-        if existing is not None:
-            # Rows created before we stored an email would otherwise stay
-            # unverifiable for good. Fill it in the next time they open a
-            # ticket. An address already on file is left alone.
-            if email and not existing.email:
-                await user_repo.update_user(session, national_id, email=email)
-                logger.info("Backfilled email for national_id %s", national_id)
-            return
-
-        # UserTable stores the name in two NOT NULL columns; applicants give one
-        # string. Split on the first space and keep the remainder as the surname.
-        full_name = (ticket_request.contact_name or "").strip()
-        first_name, _, last_name = full_name.partition(" ")
-        first_name = (first_name or "Unknown")[:50]
-        last_name = (last_name.strip() or "-")[:50]
-
-        try:
-            await user_repo.create_user(
-                session,
-                national_id=national_id,
-                first_name=first_name,
-                last_name=last_name,
-                mobile_no=(ticket_request.phone or "")[:15],
-                email=email,
-            )
-            logger.info("Created user record for national_id %s", national_id)
-        except DuplicateUserError:
-            # mobile_no is unique, so a shared or re-used phone number lands here
-            # even though the national_id is new. The ticket still needs a user
-            # row, so retry without the phone rather than dropping the ticket.
-            logger.warning(
-                "Phone %r already belongs to another user; creating %s without it",
-                ticket_request.phone,
-                national_id,
-            )
-            await user_repo.create_user(
-                session,
-                national_id=national_id,
-                first_name=first_name,
-                last_name=last_name,
-                mobile_no="",
-                email=email,
-            )
-
-    async def _save_ticket_to_db(
-        self,
-        zoho_data: dict,
-        ticket_request: TicketRequest,
-        session,
-    ) -> TicketTable:
-        """
-        Persists the ticket to the local database after Zoho creation.
-
-        Maps Zoho response fields to our database schema using the existing
-        ticket repository.
-        """
-        now = datetime.now(UTC)
-
-        # tickets.user_national_id is a foreign key into users, so an applicant
-        # filing their first ticket has nothing to point at. They have already
-        # given us everything a user row needs, so create it rather than losing
-        # the ticket.
-        if ticket_request.personal_id:
-            await self._ensure_user_exists(ticket_request, session)
-
-        ticket_schema = Ticket(
-            ticket_id=str(zoho_data.get("id") or zoho_data.get("ticketNumber")),
-            user_national_id=ticket_request.personal_id or "",
-            category=ticket_request.classification,
-            subject=ticket_request.subject,
-            content=ticket_request.description,
-            status=zoho_data.get("status", "Open"),
-            source=ticket_request.channel,
-            program_name=ticket_request.program_name,
-            opened_at=now,
-            updated_at=now,
-        )
-
-        db_ticket = await ticket_repo.save_ticket(session, ticket_schema)
-        logger.info("Ticket %s saved to database", db_ticket.ticket_id)
-        return db_ticket
-
-    async def get_ticket(self, ticket_id: str, session=None) -> dict:
-        """
-        Retrieves an existing ticket by its Zoho ticket ID, including its
-        resolution if one exists.
-
-        First tries Zoho API, then falls back to local database if Zoho fails
-        and a session is provided. Also syncs the local database with Zoho's
-        latest status when both are available.
-
-        Args:
-            ticket_id: The Zoho ticket ID
-            session: Optional AsyncSession for database fallback/sync
-
-        Returns the ticket data as a dictionary (with a "resolution" key).
+        There is no local fallback. If Zoho cannot be reached this raises, and
+        the caller tells the user we cannot check right now. That is the honest
+        answer: a cached status we cannot confirm is worse than no status, since
+        "Closed" and "still Open" are exactly what the user is asking about.
         """
         async with httpx.AsyncClient(timeout=30) as client:
             response = await self._request("GET", f"{self.base_url}/tickets/{ticket_id}", client)
 
             if response.status_code == 404:
-                # Try local database as fallback
-                if session is not None:
-                    db_ticket = await ticket_repo.get_ticket(session, ticket_id)
-                    if db_ticket:
-                        return self._ticket_table_to_dict(db_ticket)
                 raise ZohoAdapterError(f"Ticket {ticket_id} not found.")
 
             if response.status_code != 200:
@@ -466,64 +341,92 @@ class ZohoDeskAdapter:
                 )
 
             zoho_data = response.json()
-
-            # Fetch resolution inline (best-effort — don't fail the whole call)
-            try:
-                res_response = await self._request(
-                    "GET",
-                    f"{self.base_url}/tickets/{ticket_id}/resolution",
-                    client,
-                )
-                if res_response.status_code == 200:
-                    zoho_data["resolution"] = res_response.json().get("content")
-                else:
-                    zoho_data["resolution"] = None
-            except Exception:
-                logger.debug(
-                    "Could not fetch resolution for ticket %s",
-                    ticket_id,
-                    exc_info=True,
-                )
-                zoho_data["resolution"] = None
-
-        # Sync status to local database if session provided
-        if session is not None:
-            await self._update_ticket_in_db(ticket_id, zoho_data, session)
+            zoho_data["resolution"] = await self._fetch_resolution(ticket_id, client)
 
         return zoho_data
 
-    async def _update_ticket_in_db(self, ticket_id: str, zoho_data: dict, session) -> None:
-        """Updates local database ticket with latest Zoho status."""
-        db_ticket = await ticket_repo.get_ticket(session, ticket_id)
-        if db_ticket:
-            new_status = zoho_data.get("status", db_ticket.status)
-            await ticket_repo.set_ticket_status(session, ticket_id, new_status)
-            logger.debug("Ticket %s status synced from Zoho", ticket_id)
+    async def list_tickets_for_national_id(
+        self, national_id: str, *, limit: int = 10
+    ) -> list[dict]:
+        """Every ticket filed under this national ID.
 
-    async def get_ticket_from_db_only(self, ticket_id: str, session) -> dict | None:
+        Searches on cf_personal_id, the custom field create_ticket stamps on
+        every ticket it opens. That is the same id the OTP gate is keyed on, so
+        what gets read back is exactly what was verified.
+
+        Keying on the national ID rather than the contact's email matters for
+        people who have used more than one address. Zoho contacts are keyed on
+        email, so the same person filing under a second address becomes a second
+        contact, and a contact-scoped lookup would quietly return half their
+        history. cf_personal_id follows the person.
+
+        Only a verified chat reaches this. The id is never one the caller typed
+        unchecked: `is_verified` has already matched it against a code sent to
+        the address on that person's own ITI record.
+
+        Returns [] when there are no tickets, which is not an error. A ticket
+        created outside this bot without cf_personal_id set will not appear.
         """
-        Retrieves a ticket from the local database only (no Zoho API call).
+        async with httpx.AsyncClient(timeout=30) as client:
+            response = await self._request(
+                "GET",
+                f"{self.base_url}/tickets/search",
+                client,
+                params={
+                    # Zoho's search API takes custom fields as "apiName:value"
+                    # under the positional customField1..10 keys, not under the
+                    # field's own name.
+                    "customField1": f"{CF_PERSONAL_ID}:{national_id}",
+                    "limit": limit,
+                    "sortBy": "-createdTime",
+                },
+            )
 
-        Useful for quick lookups when Zoho availability is not required.
+            # Zoho answers 204 with an empty body when nothing matches.
+            if response.status_code == 204:
+                return []
+
+            if response.status_code != 200:
+                raise ZohoAdapterError(
+                    f"Ticket history lookup failed (status {response.status_code}): {response.text}"
+                )
+
+            tickets = response.json().get("data", [])
+
+            # One extra call per ticket, so it is capped and concurrent. A
+            # resolution is the part the user actually wants ("what did they say
+            # about it?"), so it is worth the round trip, but not worth ten
+            # sequential ones on a chat reply.
+            resolutions = await asyncio.gather(
+                *(self._fetch_resolution(t.get("id"), client) for t in tickets)
+            )
+            for ticket, resolution in zip(tickets, resolutions, strict=True):
+                ticket["resolution"] = resolution
+
+        return tickets
+
+    async def _fetch_resolution(self, ticket_id: str | None, client: httpx.AsyncClient) -> str | None:
+        """The resolution text for a ticket, or None if it has none yet.
+
+        Best-effort by design. A ticket with an unreadable resolution is still
+        worth showing, so a failure here returns None instead of taking down the
+        whole lookup.
         """
-        db_ticket = await ticket_repo.get_ticket(session, ticket_id)
-        return self._ticket_table_to_dict(db_ticket) if db_ticket else None
+        if not ticket_id:
+            return None
 
-    def _ticket_table_to_dict(self, ticket: TicketTable) -> dict:
-        """Converts a TicketTable instance to a dictionary."""
-        return {
-            "id": ticket.ticket_id,
-            "ticket_id": ticket.ticket_id,
-            "user_national_id": ticket.user_national_id,
-            "category": ticket.category,
-            "subject": ticket.subject,
-            "content": ticket.content,
-            "status": ticket.status,
-            "source": ticket.source,
-            "program_name": ticket.program_name,
-            "opened_at": ticket.opened_at.isoformat() if ticket.opened_at else None,
-            "updated_at": ticket.updated_at.isoformat() if ticket.updated_at else None,
-        }
+        try:
+            response = await self._request(
+                "GET", f"{self.base_url}/tickets/{ticket_id}/resolution", client
+            )
+        except ZohoAdapterError:
+            logger.debug("Could not fetch resolution for ticket %s", ticket_id, exc_info=True)
+            return None
+
+        if response.status_code != 200:
+            return None
+
+        return response.json().get("content")
 
 
 def get_zoho_desk_adapter() -> ZohoDeskAdapter:

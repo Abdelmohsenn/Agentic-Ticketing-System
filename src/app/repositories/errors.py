@@ -20,18 +20,6 @@ class UserNotFoundError(NotFoundError):
         super().__init__(f"no user with national_id {national_id!r}")
 
 
-class ChatNotFoundError(NotFoundError):
-    def __init__(self, chat_id: int) -> None:
-        self.chat_id = chat_id
-        super().__init__(f"no chat with chat_id {chat_id!r}")
-
-
-class TicketNotFoundError(NotFoundError):
-    def __init__(self, ticket_id: str) -> None:
-        self.ticket_id = ticket_id
-        super().__init__(f"no ticket with ticket_id {ticket_id!r}")
-
-
 class AdminUserNotFoundError(NotFoundError):
     def __init__(self, email: str) -> None:
         self.email = email

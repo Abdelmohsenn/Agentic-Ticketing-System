@@ -37,11 +37,7 @@ from sqlalchemy.pool import NullPool
 from app.core.config import get_settings
 from app.core.db import Base
 from app.models import (
-    ChatSummaryTable,
-    ChatTable,
-    MessageTable,
     OtpCodeTable,
-    TicketTable,
     UserTable,
 )
 
@@ -214,49 +210,6 @@ async def other_user(session: AsyncSession) -> UserTable:
 async def otp_code(session: AsyncSession, user: UserTable) -> OtpCodeTable:
     """A live code for `user`, expiring five minutes from now."""
     row = make_otp_code(user.user_national_id)
-    session.add(row)
-    await session.flush()
-    return row
-
-
-@pytest_asyncio.fixture
-async def chat(session: AsyncSession, user: UserTable) -> ChatTable:
-    row = ChatTable(user_national_id=user.user_national_id, source="web")
-    session.add(row)
-    await session.flush()
-    return row
-
-
-@pytest_asyncio.fixture
-async def ticket(session: AsyncSession, user: UserTable) -> TicketTable:
-    row = TicketTable(
-        ticket_id="ZOHO-9000",
-        user_national_id=user.user_national_id,
-        category="application",
-        subject="Seeded ticket",
-        content="Seeded from a fixture.",
-        status="open",
-        source="web",
-    )
-    session.add(row)
-    await session.flush()
-    return row
-
-
-@pytest_asyncio.fixture
-async def summary(session: AsyncSession, user: UserTable) -> ChatSummaryTable:
-    row = ChatSummaryTable(
-        user_national_id=user.user_national_id,
-        content="User asked about transcript uploads.",
-    )
-    session.add(row)
-    await session.flush()
-    return row
-
-
-@pytest_asyncio.fixture
-async def message(session: AsyncSession, chat: ChatTable) -> MessageTable:
-    row = MessageTable(chat_id=chat.chat_id, type="user", content="Hello.")
     session.add(row)
     await session.flush()
     return row

@@ -96,9 +96,22 @@ async def send_otp_email(receiver_email: str, code: str, *, ttl_minutes: int) ->
 
 
 def mask_email(address: str) -> str:
-    """m*****@gmail.com — enough for a user to recognise their own inbox,
-    not enough to hand someone else's address to an attacker."""
+    """m****ed@gmail.com — enough for a user to recognise their own inbox,
+    not enough to hand someone else's address to an attacker.
+
+    First character and last two, because one character was too little: the
+    email channel tells a user which address a national ID is registered
+    under, and they have to recognise it well enough to switch to it. "m*****"
+    matches half their addresses.
+
+    Short locals fall back to hiding everything after the first character.
+    Revealing the last two of a three-letter name gives away the whole thing.
+    """
     local, sep, domain = address.partition("@")
     if not sep or not local:
         return "***"
-    return f"{local[0]}{'*' * max(len(local) - 1, 1)}@{domain}"
+
+    if len(local) < 5:
+        return f"{local[0]}{'*' * max(len(local) - 1, 1)}@{domain}"
+
+    return f"{local[0]}{'*' * (len(local) - 3)}{local[-2:]}@{domain}"

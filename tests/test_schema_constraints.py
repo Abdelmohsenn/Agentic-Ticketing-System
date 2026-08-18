@@ -5,6 +5,11 @@ well. The ORM will happily emulate a cascade in Python by loading children and
 deleting them one by one — which means an ORM-level test passes even if
 `ON DELETE CASCADE` was never applied to the table. Every cascade test here
 issues raw SQL so it is the *database* being asserted on, not SQLAlchemy.
+
+Trimmed when tickets, chats, messages and chat_summaries were dropped. What is
+left covers `users`, which we no longer write to but still read on every OTP,
+and the two OTP tables. The new `inquiries` and `user_summaries` tables are not
+covered yet — that lands with the test suite rewrite.
 """
 
 from __future__ import annotations
@@ -14,20 +19,14 @@ from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import (
-    ChatSummaryTable,
-    ChatTable,
-    MessageTable,
-    TicketTable,
-    UserTable,
-)
+from app.models import OtpCodeTable, UserTable
 from app.repositories.errors import (
     FOREIGN_KEY_VIOLATION,
     NOT_NULL_VIOLATION,
     UNIQUE_VIOLATION,
     sqlstate,
 )
-from tests.helpers import MISSING_NATIONAL_ID, NATIONAL_ID, make_user
+from tests.helpers import MISSING_NATIONAL_ID, make_otp_code, make_user
 
 
 async def _expect_integrity_error(session: AsyncSession, row: object) -> IntegrityError:
@@ -42,6 +41,10 @@ async def _expect_integrity_error(session: AsyncSession, row: object) -> Integri
             await session.flush()
 
     return exc_info.value
+
+
+async def _count(session: AsyncSession, table: str) -> int:
+    return (await session.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
 
 
 # ---------------------------------------------------------------------------
@@ -69,58 +72,6 @@ async def test_users_grad_date_is_optional(session: AsyncSession) -> None:
     assert row.grad_date is None
 
 
-@pytest.mark.parametrize("column", ["category", "subject", "content", "status", "source"])
-async def test_tickets_required_columns_reject_null(
-    session: AsyncSession, user: UserTable, column: str
-) -> None:
-    row = TicketTable(
-        ticket_id="ZOHO-null-test",
-        user_national_id=user.user_national_id,
-        category="application",
-        subject="Subject",
-        content="Content",
-        status="open",
-        source="web",
-    )
-    setattr(row, column, None)
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == NOT_NULL_VIOLATION
-
-
-async def test_tickets_program_name_is_optional(session: AsyncSession, user: UserTable) -> None:
-    row = TicketTable(
-        ticket_id="ZOHO-no-program",
-        user_national_id=user.user_national_id,
-        category="application",
-        subject="Subject",
-        content="Content",
-        status="open",
-        source="web",
-        program_name=None,
-    )
-    session.add(row)
-    await session.flush()
-
-    assert row.program_name is None
-
-
-async def test_messages_required_columns_reject_null(
-    session: AsyncSession, chat: ChatTable
-) -> None:
-    row = MessageTable(chat_id=chat.chat_id, type=None, content="Hi")
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == NOT_NULL_VIOLATION
-
-
-async def test_chats_source_rejects_null(session: AsyncSession, user: UserTable) -> None:
-    row = ChatTable(user_national_id=user.user_national_id, source=None)
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == NOT_NULL_VIOLATION
-
-
 # ---------------------------------------------------------------------------
 # Uniqueness
 # ---------------------------------------------------------------------------
@@ -143,131 +94,37 @@ async def test_users_mobile_no_is_unique(session: AsyncSession, user: UserTable)
     assert "uq_users_mobile_no" in str(exc.orig)
 
 
-@pytest.mark.filterwarnings("ignore::sqlalchemy.exc.SAWarning")
-async def test_tickets_primary_key_is_unique(
-    session: AsyncSession, user: UserTable, ticket: TicketTable
-) -> None:
-    duplicate = TicketTable(
-        ticket_id=ticket.ticket_id,
-        user_national_id=user.user_national_id,
-        category="other",
-        subject="Different subject",
-        content="Different content",
-        status="closed",
-        source="email",
-    )
-
-    exc = await _expect_integrity_error(session, duplicate)
-    assert sqlstate(exc) == UNIQUE_VIOLATION
-
-
 # ---------------------------------------------------------------------------
 # Foreign keys
 # ---------------------------------------------------------------------------
 
 
-async def test_tickets_require_an_existing_user(session: AsyncSession) -> None:
-    row = TicketTable(
-        ticket_id="ZOHO-orphan",
-        user_national_id=MISSING_NATIONAL_ID,
-        category="application",
-        subject="Orphan",
-        content="No such user",
-        status="open",
-        source="web",
-    )
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == FOREIGN_KEY_VIOLATION
-
-
-async def test_chats_require_an_existing_user(session: AsyncSession) -> None:
-    row = ChatTable(user_national_id=MISSING_NATIONAL_ID, source="web")
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == FOREIGN_KEY_VIOLATION
-
-
-async def test_chat_summaries_require_an_existing_user(
-    session: AsyncSession,
-) -> None:
-    row = ChatSummaryTable(user_national_id=MISSING_NATIONAL_ID, content="Orphan")
-
-    exc = await _expect_integrity_error(session, row)
-    assert sqlstate(exc) == FOREIGN_KEY_VIOLATION
-
-
-async def test_messages_require_an_existing_chat(session: AsyncSession) -> None:
-    row = MessageTable(chat_id=999_999, type="user", content="Orphan")
+async def test_otp_codes_require_an_existing_user(session: AsyncSession) -> None:
+    row = make_otp_code(MISSING_NATIONAL_ID)
 
     exc = await _expect_integrity_error(session, row)
     assert sqlstate(exc) == FOREIGN_KEY_VIOLATION
 
 
 # ---------------------------------------------------------------------------
-# Cascade deletes, asserted at the database level
+# Cascades — raw SQL, so it is the database being asserted on
 # ---------------------------------------------------------------------------
 
 
-async def _count(session: AsyncSession, table: str) -> int:
-    return (await session.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
-
-
-async def test_deleting_a_user_cascades_to_every_child_table(
+async def test_deleting_a_user_cascades_to_their_otp_rows(
     session: AsyncSession,
     user: UserTable,
-    ticket: TicketTable,
-    chat: ChatTable,
-    summary: ChatSummaryTable,
+    otp_code: OtpCodeTable,
 ) -> None:
-    """Raw SQL DELETE, so this asserts ON DELETE CASCADE on the constraints
-    themselves — not SQLAlchemy's in-Python cascade."""
-    session.add(MessageTable(chat_id=chat.chat_id, type="user", content="Hi"))
-    await session.flush()
+    assert await _count(session, "otp_codes") == 1
 
-    assert await _count(session, "tickets") == 1
-    assert await _count(session, "chats") == 1
-    assert await _count(session, "messages") == 1
-    assert await _count(session, "chat_summaries") == 1
-
-    session.expunge_all()
     await session.execute(
-        text("DELETE FROM users WHERE user_national_id = :nid"), {"nid": NATIONAL_ID}
+        text("DELETE FROM users WHERE user_national_id = :nid"),
+        {"nid": user.user_national_id},
     )
-
-    assert await _count(session, "users") == 0
-    assert await _count(session, "tickets") == 0
-    assert await _count(session, "chats") == 0
-    assert await _count(session, "chat_summaries") == 0
-    assert await _count(session, "messages") == 0, (
-        "messages should go too — users -> chats -> messages is a two-hop cascade"
-    )
-
-
-async def test_deleting_a_chat_cascades_to_messages_only(
-    session: AsyncSession, user: UserTable, chat: ChatTable, ticket: TicketTable
-) -> None:
-    session.add(MessageTable(chat_id=chat.chat_id, type="user", content="Hi"))
     await session.flush()
-    session.expunge_all()
 
-    await session.execute(text("DELETE FROM chats WHERE chat_id = :cid"), {"cid": chat.chat_id})
-
-    assert await _count(session, "messages") == 0
-    # Siblings must be untouched.
-    assert await _count(session, "users") == 1
-    assert await _count(session, "tickets") == 1
-
-
-async def test_deleting_a_ticket_leaves_the_user_intact(
-    session: AsyncSession, user: UserTable, ticket: TicketTable
-) -> None:
-    """Cascade runs parent-to-child only."""
-    session.expunge_all()
-    await session.execute(text("DELETE FROM tickets WHERE ticket_id = :tid"), {"tid": "ZOHO-9000"})
-
-    assert await _count(session, "tickets") == 0
-    assert await _count(session, "users") == 1
+    assert await _count(session, "otp_codes") == 0
 
 
 # ---------------------------------------------------------------------------
@@ -308,26 +165,34 @@ async def test_mobile_no_longer_than_15_is_rejected(session: AsyncSession) -> No
 # ---------------------------------------------------------------------------
 
 
-async def test_timestamps_default_to_now(session: AsyncSession, user: UserTable) -> None:
-    ticket = TicketTable(
-        ticket_id="ZOHO-defaults",
-        user_national_id=user.user_national_id,
-        category="application",
-        subject="Defaults",
-        content="Checking server defaults",
-        status="open",
-        source="web",
-    )
-    chat = ChatTable(user_national_id=user.user_national_id, source="web")
-    session.add_all([ticket, chat])
+async def test_otp_primary_keys_default_to_a_uuid(
+    session: AsyncSession, otp_code: OtpCodeTable
+) -> None:
+    """gen_random_uuid() fills the key, so nothing app-side has to."""
+    import uuid
+
+    assert isinstance(otp_code.otp_id, uuid.UUID)
+
+
+async def test_otp_created_at_advances_within_one_transaction(
+    session: AsyncSession, user: UserTable
+) -> None:
+    """created_at uses clock_timestamp(), not now().
+
+    "Newest code for this user" orders on created_at alone now that the key is
+    a random UUID and cannot break a tie. now() returns the transaction start
+    time, so two codes written together would tie and the older one could come
+    back as the newest.
+    """
+    first = make_otp_code(user.user_national_id, code="111111")
+    session.add(first)
     await session.flush()
 
-    message = MessageTable(chat_id=chat.chat_id, type="user", content="Hi")
-    session.add(message)
+    second = make_otp_code(user.user_national_id, code="222222")
+    session.add(second)
     await session.flush()
 
-    assert ticket.opened_at is not None
-    assert chat.started_at is not None
-    assert message.sent_at is not None
-    # updated_at is only stamped on a later write, never at insert.
-    assert ticket.updated_at is None
+    await session.refresh(first)
+    await session.refresh(second)
+
+    assert first.created_at != second.created_at
