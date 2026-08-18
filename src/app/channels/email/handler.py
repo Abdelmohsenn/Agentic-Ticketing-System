@@ -256,7 +256,15 @@ class EmailService:
         logger.info("Answering mail %s from %s (session %s)", mail_item.get("id"), recipient, session_id)
 
         try:
-            answer = await assistant.answer(question, session_id=session_id)
+            if getattr(assistant, "is_mail", False):
+                answer = await assistant.answer_mail(
+                    question,
+                    session_id=session_id,
+                    sender_email=recipient,
+                    subject=mail_item.get("subject", ""),
+                )
+            else:
+                answer = await assistant.answer(question, session_id=session_id)
         except Exception:
             logger.exception("Assistant failed for session %s", session_id)
             answer = ERROR_REPLY

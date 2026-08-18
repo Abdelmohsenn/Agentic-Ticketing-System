@@ -1,7 +1,7 @@
 """
-tools/definitions.py
+tools/nitions.py
 
-Tool definitions for the ITI Assistant agent.
+Tool nitions for the ITI Assistant agent.
 
 These tools interact directly with the Zoho Desk API via the ticketing module's
 adapter. Tickets are also persisted to the local database for quick lookups
@@ -37,6 +37,7 @@ from app.agent.tools.verification import (
 )
 from app.auth import otp_service
 from app.repositories import tickets as ticket_repo
+from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
 logger = logging.getLogger(__name__)
@@ -107,6 +108,9 @@ class TicketStatus(str, Enum):
     ON_HOLD = "On Hold"
     ESCALATED = "Escalated"
 
+
+class GetUserByEmailInput(BaseModel):
+    email: str = Field(description="The email address of the user to look up.")
 
 class CreateTicketInput(BaseModel):
     contact_name: str = Field(description="Full name of the applicant.")
@@ -327,6 +331,13 @@ def _validate_ticket_input(
 
     return problems
 
+async def _get_user_by_email_impl(email: str) -> str:
+    """Retrieves user details by email address."""
+    async with _session_factory() as session:
+        user = await user_repo.get_user_by_email(session, email)
+        if user is None:
+            return f"No user found for email {email}."
+        return str(user.model_dump())
 
 async def _create_ticket_impl(
     contact_name: str,
@@ -518,8 +529,15 @@ async def _get_tickets_from_db_impl(
 
 
 # ----------------------------------------------------------------------
-# LangChain Tool definitions — these are the actual tools the agent uses
+# LangChain Tool nitions — these are the actual tools the agent uses
 # ----------------------------------------------------------------------
+
+get_user_by_email_tool = StructuredTool.from_function(
+    coroutine=_get_user_by_email_impl,
+    name="get_user_by_email",
+    description="Retrieves user details by email address.",
+    args_schema=GetUserByEmailInput,
+)
 
 create_ticket_tool = StructuredTool.from_function(
     coroutine=_create_ticket_impl,
@@ -569,6 +587,7 @@ tools = [
     get_tickets_from_db_tool,
     request_otp_tool,
     verify_otp_tool,
+    get_user_by_email_tool,
 ]
 
 # tools = [create_ticket_tool, get_ticket_from_zoho_tool, get_tickets_from_db_tool]
@@ -636,6 +655,16 @@ async def handle_create_ticket(arguments: dict, session=None, config=None) -> di
         "subject": data.get("subject"),
     }
 
+async def handle_get_user_by_email(arguments: dict, session=None, config=None) -> dict:
+    """Retrieves user details by email address."""
+    email = arguments.get("email")
+    if not email:
+        raise ToolExecutionError("email is required")
+
+    async with _session_factory() as session:
+        user = await user_repo.get_user_by_email(session, email)
+        return user
+
 
 async def handle_get_ticket_from_zoho(arguments: dict, session=None, config=None) -> dict:
     """Programmatic entry point for get_ticket_from_zoho.
@@ -698,6 +727,7 @@ TOOL_HANDLERS = {
     "create_ticket": handle_create_ticket,
     "get_ticket_from_zoho": handle_get_ticket_from_zoho,
     "get_tickets_from_db": handle_get_tickets_from_db,
+    "get_user_by_email": handle_get_user_by_email,
 }
 
 

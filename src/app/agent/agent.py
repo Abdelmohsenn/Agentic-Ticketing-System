@@ -12,7 +12,7 @@ from .prompts.system import SYSTEM_PROMPT
 from .tools.definitions import tools
 
 
-def build_agent():
+def build_agent(*, system_prompt: str | None = None):
     """
     Builds and returns the ITI Assistant agent, with in-process conversation
     memory keyed by thread_id (see ITI_Assistant.answer).
@@ -23,7 +23,7 @@ def build_agent():
     agent = create_agent(
         model=llm,
         tools=tools,
-        system_prompt=SYSTEM_PROMPT,
+        system_prompt=system_prompt or SYSTEM_PROMPT,
         checkpointer=MemorySaver(),
     )
 

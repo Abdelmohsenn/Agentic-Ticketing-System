@@ -72,6 +72,15 @@ async def create_user(
 async def get_user(session: AsyncSession, national_id: str) -> UserTable | None:
     return await session.get(UserTable, national_id)
 
+async def get_user_by_email(session: AsyncSession, email: str) -> UserTable | None:
+    stmt = select(UserTable).where(UserTable.email == email)
+    return (await session.execute(stmt)).scalar_one_or_none()
+
+async def get_user_by_email_or_raise(session: AsyncSession, email: str) -> UserTable:
+    user = await get_user_by_email(session, email)
+    if user is None:
+        raise UserNotFoundError(email)
+    return user
 
 async def get_user_or_raise(session: AsyncSession, national_id: str) -> UserTable:
     user = await session.get(UserTable, national_id)

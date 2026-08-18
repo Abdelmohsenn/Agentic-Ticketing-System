@@ -48,7 +48,7 @@ async def main() -> int:
         )
         return 1
     
-    assistant = ITI_Assistant()
+    assistant = ITI_Assistant(is_mail=True)
 
     print(f"Email channel listening on {service.sender_email}. Ctrl+C to stop.")
     await service.listen_for_new_emails(assistant)
