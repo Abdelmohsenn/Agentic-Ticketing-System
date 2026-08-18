@@ -722,6 +722,49 @@ summary:focus-visible {
 .track-doc[data-tone="error"] { color: var(--danger); }
 .track-doc[data-tone="busy"]  { color: var(--warn); }
 
+/* Quiet until the row is hovered or the button is focused: 32 pencils all at
+   once reads as clutter, and the name is what the eye is looking for. Focus is
+   handled separately so keyboard users still see where they are. */
+.track-edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.track:hover .track-edit,
+.track-edit:focus-visible {
+  opacity: 1;
+}
+
+.track-edit:hover { color: var(--crimson); }
+
+.track-edit:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+}
+
+.track-rename {
+  min-width: 0;
+  flex: 1 1 260px;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--heading);
+  background: var(--surface);
+  border: 1px solid var(--crimson-bright);
+  border-radius: 4px;
+}
+
+.track-rename:focus { outline: none; }
+
 .track-import {
   margin-left: auto;
   flex: none;

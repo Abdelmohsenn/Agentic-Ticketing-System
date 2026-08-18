@@ -73,7 +73,24 @@
 
     <div class="track-main">
       <span class="track-name" data-track-name></span>
-      <!-- <span class="track-id" data-track-id></span> -->
+
+      <!--
+        Renaming happens in place: the button swaps the name for this input
+        rather than opening a dialog, so the track stays in its row and in
+        context with the rest of the list.
+      -->
+      <input type="text" class="track-rename" data-track-rename hidden
+             aria-label="Track name">
+
+      <button type="button" class="track-edit" data-track-edit
+              title="Rename this track" aria-label="Rename this track">
+        <!-- A pencil, drawn inline so the page stays self-contained. -->
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+          <path fill="currentColor"
+                d="M11.5 1.5a1.7 1.7 0 0 1 2.4 2.4l-.8.8-2.4-2.4.8-.8ZM9.8 3.2l2.4 2.4-6.7 6.7-3 .6.6-3 6.7-6.7Z"/>
+        </svg>
+      </button>
+
       <span class="track-doc" data-track-doc></span>
     </div>
 

@@ -123,6 +123,21 @@ export function uploadTrackDocument(trackId, file) {
   return request(`/admin/tracks/${trackId}/document`, { method: "POST", body: form });
 }
 
+/**
+ * Rename one track. PATCH, because this changes a single field of a track
+ * that already exists, and setting a name twice leaves it the same.
+ *
+ * The assistant keeps answering under the old name until the knowledge base
+ * is re-ingested -- the response says so, and the caller shows it.
+ */
+export function renameTrack(trackId, name) {
+  return request(`/admin/tracks/${trackId}/update_track_name`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
 /** How the last upload for this track is getting on. */
 export function trackJob(trackId) {
   return request(`/admin/tracks/${trackId}/job`);

@@ -12,7 +12,7 @@
  * same reason kb_writer.list_tracks() exists.
  */
 
-import { ApiError, listTracks, trackJob, uploadTrackDocument } from "./api.js";
+import { ApiError, listTracks, renameTrack, trackJob, uploadTrackDocument } from "./api.js";
 import { loadAdmin, wireSignOut } from "./session.js";
 
 const scopesEl = document.getElementById("scopes");
@@ -148,6 +148,55 @@ function paintTrack(trackEl, row) {
   trackEl.querySelector(".track-import").classList.toggle("is-disabled", busy);
 }
 
+/** Swap the name for an editable field, or back again. */
+function setRenaming(trackEl, on) {
+  const nameEl = trackEl.querySelector("[data-track-name]");
+  const input = trackEl.querySelector("[data-track-rename]");
+  const button = trackEl.querySelector("[data-track-edit]");
+
+  nameEl.hidden = on;
+  input.hidden = !on;
+  button.hidden = on;
+
+  if (on) {
+    input.value = nameEl.textContent;
+    input.focus();
+    input.select();
+  }
+}
+
+async function commitRename(row, trackEl) {
+  const input = trackEl.querySelector("[data-track-rename]");
+  const name = input.value.trim();
+
+  if (!name || name === row.track) {
+    setRenaming(trackEl, false);
+    return;
+  }
+
+  input.disabled = true;
+  try {
+    const result = await renameTrack(row.track_id, name);
+
+    // The row object is the source of truth for every later paint, so it has
+    // to move with the server rather than only the text on screen.
+    row.track = result.new_name;
+    trackEl.querySelector("[data-track-name]").textContent = result.new_name;
+
+    // Not "saved": the knowledge base has the new name but the vector store
+    // still answers under the old one, and an admin who is not told that will
+    // read the next stale answer as a bug.
+    showBanner(result.applies || `Renamed to "${result.new_name}".`, "warn");
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not rename this track.";
+    showBanner(message, "error");
+  } finally {
+    input.disabled = false;
+    setRenaming(trackEl, false);
+  }
+}
+
 function buildTrack(row) {
   const trackEl = trackTemplate.content.firstElementChild.cloneNode(true);
 
@@ -161,6 +210,26 @@ function buildTrack(row) {
     // event -- otherwise a retry after a failure looks like a dead button.
     input.value = "";
     if (file) startUpload(row, trackEl, file);
+  });
+
+  trackEl
+    .querySelector("[data-track-edit]")
+    .addEventListener("click", () => setRenaming(trackEl, true));
+
+  const renameInput = trackEl.querySelector("[data-track-rename]");
+  renameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitRename(row, trackEl);
+    } else if (event.key === "Escape") {
+      setRenaming(trackEl, false);
+    }
+  });
+  // Clicking away commits too. Leaving the field open after the admin has
+  // moved on would let a second click land on a different row's pencil while
+  // this one still looks editable.
+  renameInput.addEventListener("blur", () => {
+    if (!renameInput.hidden) commitRename(row, trackEl);
   });
 
   paintTrack(trackEl, row);
