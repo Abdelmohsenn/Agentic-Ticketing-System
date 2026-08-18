@@ -99,6 +99,37 @@ class Settings(BaseSettings):
     query_rewrite_model_name: str | None = None  # follow-up -> standalone search query
     extractor_model_name: str | None = None  # ticket field text -> enum member
     track_extract_model_name: str | None = None  # uploaded doc -> track sections
+    summary_model_name: str | None = None  # ended conversation -> rolling user summary
+
+    # Session summaries. The worker in app.summarizer.runner reads these; the
+    # end_chat_session tool reads the two that shape the text.
+    #
+    # A conversation is over either because the user said they were satisfied,
+    # or because they stopped replying. This is the second case: how long a
+    # thread has to sit silent before the sweeper treats it as ended.
+    session_idle_minutes: int = 2
+    session_sweep_seconds: int = 60
+    # How far back a sweep looks. Threads quieter than this are considered
+    # settled and never revisited, which is what stops every sweep re-reading
+    # the entire history of the inquiries table. A worker down for longer than
+    # this misses whatever went idle meanwhile, so keep it comfortably longer
+    # than any outage you expect to notice.
+    session_sweep_lookback_hours: int = 24
+    # Below this many unsummarised exchanges, a thread is left alone. Two,
+    # because end_chat_session writes the summary mid-turn and the closing
+    # "thanks, goodbye" exchange is logged *after* it, so every satisfied
+    # session leaves exactly one new row behind. Summarising again five minutes
+    # later for a goodbye is a wasted model call.
+    session_summary_min_new: int = 2
+    # How many exchanges of a thread reach the prompt, newest first.
+    session_summary_max_turns: int = 50
+    # Ceiling on the stored summary, in characters. A profile is rewritten
+    # every time its user finishes a conversation, so without a ceiling it
+    # grows for as long as they keep talking to us and eventually costs more to
+    # read than the transcript it replaced. The prompt is handed this number
+    # and told to compress older entries to stay under it rather than to start
+    # dropping them.
+    session_summary_max_chars: int = 1200
 
     # Mail. send_otp_email() raises MailNotConfiguredError without credentials.
     # sender_password must be a Gmail App Password, not the account password.
