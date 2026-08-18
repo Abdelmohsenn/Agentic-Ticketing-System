@@ -332,18 +332,40 @@ def delete_track(track_id: int, request: Request) -> dict:
     }
 
 
-@router.post("/add_track", status_code=501)
+@router.post("/add_track", status_code=201)
 def add_track(payload: AddTrack, request: Request) -> dict:
-    """Add a track. NOT IMPLEMENTED.
+    """Add a track to the knowledge base.
+
+    The new track starts empty -- it has a name, a scope and an id, and no
+    sections until a document is uploaded for it. Its id is allocated by
+    kb_writer rather than sent by the caller, so two adds cannot claim the
+    same number.
+
+    201, because this creates something. The response carries the new
+    track_id, which is what the caller needs to upload a document for it.
     """
+    try:
+        summary = kb_writer.add_track(payload.category, payload.name)
+    except kb_writer.KbError as exc:
+        # A name already used in that scope, an empty field, or an invariant
+        # refusing the write -- all the caller's to fix.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    logger.info(
+        "Track %s (%s / %s) added by %s",
+        summary["track_id"],
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+    )
+
     return {
-        "status": "not_implemented",
-        "requested_name": payload.name,
-        "requested_category": payload.category,
-        "detail": (
-            "Adding a track is not available yet. It needs the next free "
-            "Track_ID, an existing scope to sit under, and the knowledge "
-            "base's expected track count to move with it."
+        "status": "added",
+        **summary,
+        "applies": (
+            "Kindly know that the assistant knows nothing about this track "
+            "until a document is uploaded for it and the knowledge base is "
+            "re-ingested."
         ),
     }
 
