@@ -747,6 +747,15 @@ summary:focus-visible {
 
 .track-edit:hover { color: var(--crimson); }
 
+/* Red on hover, so the destructive one does not look like the pencil beside
+   it right up until the moment it is clicked. */
+.track-delete:hover { color: var(--danger); }
+
+.track-edit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
 .track-edit:focus-visible {
   outline: 2px solid var(--crimson-bright);
   outline-offset: 1px;

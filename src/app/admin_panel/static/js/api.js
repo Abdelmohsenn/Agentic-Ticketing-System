@@ -138,6 +138,16 @@ export function renameTrack(trackId, name) {
   });
 }
 
+/**
+ * Remove one track, along with whatever document was uploaded for it.
+ *
+ * No body: DELETE says everything the server needs. The tracks that remain
+ * keep their ids, so the numbering is left with a gap rather than shifted.
+ */
+export function deleteTrack(trackId) {
+  return request(`/admin/tracks/${trackId}/delete_track`, { method: "DELETE" });
+}
+
 /** How the last upload for this track is getting on. */
 export function trackJob(trackId) {
   return request(`/admin/tracks/${trackId}/job`);

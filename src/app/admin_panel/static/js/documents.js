@@ -12,7 +12,14 @@
  * same reason kb_writer.list_tracks() exists.
  */
 
-import { ApiError, listTracks, renameTrack, trackJob, uploadTrackDocument } from "./api.js";
+import {
+  ApiError,
+  deleteTrack,
+  listTracks,
+  renameTrack,
+  trackJob,
+  uploadTrackDocument,
+} from "./api.js";
 import { loadAdmin, wireSignOut } from "./session.js";
 
 const scopesEl = document.getElementById("scopes");
@@ -197,6 +204,53 @@ async function commitRename(row, trackEl) {
   }
 }
 
+async function confirmDelete(row, trackEl) {
+  // A confirm() rather than a quiet delete: this removes a track's whole
+  // description and its uploaded document, and the panel offers no way back --
+  // recovery means a file in data/kb_backups and someone at a terminal.
+  const ok = window.confirm(
+    `Delete "${row.track}"?\n\n` +
+      "This removes the track from the knowledge base along with any document " +
+      "uploaded for it. It cannot be undone from here."
+  );
+  if (!ok) return;
+
+  const button = trackEl.querySelector("[data-track-delete]");
+  button.disabled = true;
+
+  try {
+    const result = await deleteTrack(row.track_id);
+
+    // Drop the row, and the scope with it once it holds nothing. Re-fetching
+    // the whole list would collapse every open scope and lose the admin's
+    // place in it.
+    const scopeEl = trackEl.closest("[data-scope-body]");
+    trackEl.remove();
+
+    const section = scopeEl?.closest(".scope");
+    if (section) {
+      const remaining = section.querySelectorAll(".track").length;
+      const countEl = section.querySelector("[data-scope-count]");
+      // Worded as buildScope words it, or the heading reads "5" where every
+      // other scope reads "5 tracks".
+      if (countEl) {
+        countEl.textContent = `${remaining} track${remaining === 1 ? "" : "s"}`;
+      }
+      if (!remaining) section.remove();
+    }
+
+    showBanner(
+      result.applies || `Deleted "${result.track}".`,
+      "warn"
+    );
+  } catch (error) {
+    button.disabled = false;
+    const message =
+      error instanceof ApiError ? error.message : "Could not delete this track.";
+    showBanner(message, "error");
+  }
+}
+
 function buildTrack(row) {
   const trackEl = trackTemplate.content.firstElementChild.cloneNode(true);
 
@@ -215,6 +269,10 @@ function buildTrack(row) {
   trackEl
     .querySelector("[data-track-edit]")
     .addEventListener("click", () => setRenaming(trackEl, true));
+
+  trackEl
+    .querySelector("[data-track-delete]")
+    .addEventListener("click", () => confirmDelete(row, trackEl));
 
   const renameInput = trackEl.querySelector("[data-track-rename]");
   renameInput.addEventListener("keydown", (event) => {
