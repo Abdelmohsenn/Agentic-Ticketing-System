@@ -17,6 +17,8 @@ import {
   ApiError,
   deleteTrack,
   listTracks,
+  reingestJob,
+  reingestKnowledgeBase,
   renameTrack,
   trackJob,
   uploadTrackDocument,
@@ -27,6 +29,7 @@ const scopesEl = document.getElementById("scopes");
 const banner = document.getElementById("banner");
 const scopeTemplate = document.getElementById("tpl-scope");
 const trackTemplate = document.getElementById("tpl-track");
+const reingestBtn = document.getElementById("reingest-btn");
 
 // Mirrors track_documents.MAX_UPLOAD_BYTES. Checked here as well as on the
 // server so a 30 MB file is refused instantly instead of after the upload.
@@ -471,6 +474,60 @@ async function followJob(row, trackEl) {
   };
   paintTrack(trackEl, row);
 }
+
+// --- Re-ingest ---------------------------------------------------------
+
+/** Polls the whole-KB job the same way followJob() polls a track's. */
+async function followReingestJob() {
+  for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    let job;
+    try {
+      job = await reingestJob();
+    } catch (error) {
+      console.error("Could not read the re-ingest job", error);
+      continue;
+    }
+
+    if (job.state !== "running") {
+      reingestBtn.disabled = false;
+      reingestBtn.textContent = "Re-ingest knowledge base";
+      if (job.state === "succeeded") {
+        showBanner(job.message || "The knowledge base was re-ingested.", "warn");
+      } else {
+        showBanner(job.message || "Re-ingest failed.", "error");
+      }
+      return;
+    }
+  }
+
+  reingestBtn.disabled = false;
+  reingestBtn.textContent = "Re-ingest knowledge base";
+  showBanner("Still processing after several minutes. Reload to check again.", "error");
+}
+
+async function startReingest() {
+  hideBanner();
+  reingestBtn.disabled = true;
+  reingestBtn.textContent = "Re-ingesting…";
+
+  try {
+    await reingestKnowledgeBase();
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not start the re-ingest.";
+    if (!(error instanceof ApiError)) console.error(error);
+    reingestBtn.disabled = false;
+    reingestBtn.textContent = "Re-ingest knowledge base";
+    showBanner(message, "error");
+    return;
+  }
+
+  await followReingestJob();
+}
+
+reingestBtn.addEventListener("click", startReingest);
 
 // --- Boot ------------------------------------------------------------------
 

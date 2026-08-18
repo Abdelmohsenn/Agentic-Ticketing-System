@@ -169,6 +169,20 @@ export function trackJob(trackId) {
 }
 
 /**
+ * Re-embed every knowledge-base source file and write it to pgvector.
+ * Returns as soon as the server has accepted the job -- reingestJob() is
+ * what tells you when it has actually finished.
+ */
+export function reingestKnowledgeBase() {
+  return request("/admin/knowledge-base/reingest", { method: "POST" });
+}
+
+/** How the last knowledge-base re-ingest is getting on. */
+export function reingestJob() {
+  return request("/admin/knowledge-base/reingest/job");
+}
+
+/**
  * The headline counts and the daily series for the last `days` days.
  *
  * `answered_estimated` is named that way on the wire because it is inferred,
