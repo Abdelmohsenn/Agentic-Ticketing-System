@@ -107,6 +107,7 @@ class Settings(BaseSettings):
     # the one matching llm_provider is blank.
     openai_api_key: str | None = None
     groq_api_key: str | None = None
+    groq_base_url: str | None = "https://api.groq.com/openai/v1"
     openrouter_api_key: str | None = None
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
     anthropic_api_key: str | None = None

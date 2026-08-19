@@ -117,7 +117,7 @@ def _openai_builder(settings: Settings, model: str, temperature: float) -> ChatO
 
 def _groq_builder(settings: Settings, model: str, temperature: float) -> ChatOpenAI:
     return _build_openai_compatible(
-        api_key=settings.groq_api_key, base_url=None, key_var_name="GROQ_API_KEY"
+        api_key=settings.groq_api_key, base_url=settings.groq_base_url, key_var_name="GROQ_API_KEY"
     )(settings, model, temperature)
 
 

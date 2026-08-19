@@ -173,7 +173,7 @@ def _groq_embeddings_builder(settings: Settings) -> EmbeddingProvider:
     # Local, there is no equivalent GROQ_BASE_URL in config.py.
     return _build_openai_compatible_embeddings(
         api_key=settings.groq_api_key,
-        base_url="https://api.groq.com/openai/v1",
+        base_url=settings.groq_base_url,
         key_var_name="GROQ_API_KEY",
     )(settings)
 
