@@ -7,6 +7,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     SmallInteger,
     String,
     Text,
@@ -215,20 +216,21 @@ class InquiryTable(Base):
     # voice. Nullable only for rows written before this column existed.
     channel: Mapped[str | None] = mapped_column(String(16), nullable=True, index=True)
 
-    # Did this turn carry a real question, as opposed to "hi" or "thanks"?
+    # Did this turn need the knowledge base?
     #
-    # On the text channels this is the RAG gate's answer
-    # (app.assistant.needs_retrieval), which runs on every turn anyway to decide
-    # whether to retrieve, widened to count ticket-system questions the gate
-    # deliberately rejects. On voice there is no gate and the tool calls are the
-    # evidence instead: the knowledge base is reachable only through a tool, so
-    # a turn that called one asked something.
+    # Exactly that, and nothing wider. On the text channels it is the RAG gate's
+    # answer (`app.assistant.needs_retrieval`), which runs on every turn anyway
+    # to decide whether to retrieve. On voice there is no gate, so the RAG tool
+    # itself is the evidence: the knowledge base is reachable only through it.
     #
-    # Every new row is TRUE. `app.agent.inquiry_log` refuses to write anything
-    # else, because this table is read by people and a table of greetings is not
-    # worth reading. FALSE and NULL rows predate that filter and are still
-    # counted separately on the analytics page rather than folded into either
-    # side.
+    # FALSE does not mean the row is worthless. It means the turn was part of
+    # the ticket flow -- a national ID, a phone number, a confirmation -- which
+    # is why it was stored at all. `app.agent.inquiry_log` decides storage on a
+    # separate rule, and pure small talk never gets here: it is tallied in
+    # `smalltalk_counts` with no text.
+    #
+    # NULL rows predate the classification and are counted apart on the
+    # analytics page rather than folded into either side.
     is_inquiry: Mapped[bool | None] = mapped_column(Boolean(), nullable=True, index=True)
 
     # How many chunks retrieval returned. 0 is a real answer (we searched and
@@ -246,36 +248,35 @@ class InquiryTable(Base):
     tools_used: Mapped[list[str] | None] = mapped_column(JSONB(), nullable=True)
 
 
-class TicketEventTable(Base):
-    """One row each time the agent created a ticket in Zoho Desk.
+class SmallTalkCountTable(Base):
+    """How many turns were greetings, per day and per channel. No text.
 
-    NOT a mirror of the tickets table that migration 5e82cf5ec9e3 dropped, and
-    it must never grow into one. There is no status, no resolution, no
-    updated_at: a row here is an immutable record that at a point in time we
-    called Zoho and it said yes. Zoho remains the only place that knows what a
-    ticket *is* now, so there is nothing here that can drift out of date.
+    "hi", "thanks", "ok", "bye". A turn that neither needed the knowledge base
+    nor touched a tool carries nothing anyone will ever read back, so nothing
+    about it is stored: this table remembers only that it happened.
 
-    It exists for two things the Zoho API cannot give us: a count of the tickets
-    *this agent* opened, separate from everything support staff filed by hand,
-    and the `thread_id` link back to the conversation that caused it.
+    A tally rather than rows, because the alternatives are both worse. Storing
+    the text would put hundreds of greetings into `inquiries`, which is a table
+    people read by hand and which feeds the summarizer's transcript. Storing
+    nothing at all would mean the number simply does not exist -- you cannot
+    count rows that were never written.
+
+    Five channels over a year is under two thousand rows, so the whole table
+    stays smaller than a single busy day of chat text.
+
+    `channel` is NOT NULL and part of the key, unlike the nullable column on
+    `inquiries`: Postgres will not take a NULL in a primary key, and a caller
+    that does not know its channel writes UNKNOWN_CHANNEL instead. The write is
+    an upsert on the key, so the row count is bounded by days times channels.
     """
 
-    __tablename__ = "ticket_events"
+    __tablename__ = "smalltalk_counts"
 
-    event_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=_UUID_PK
-    )
-    # Zoho's own id, so a row here can be resolved against the live ticket.
-    zoho_ticket_id: Mapped[str] = mapped_column(String(64))
-    # The human-facing number. Nullable because Zoho has returned a created
-    # ticket without one, and losing the whole event over a missing label would
-    # be worse than recording it incomplete.
-    ticket_number: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    thread_id: Mapped[str] = mapped_column(String(128), index=True)
-    classification: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), server_default=func.now(), index=True
-    )
+    # A date, not a timestamp. There is no individual event left to place in
+    # time, and a day is the finest bucket the analytics charts draw.
+    day: Mapped[date] = mapped_column(Date(), primary_key=True)
+    channel: Mapped[str] = mapped_column(String(16), primary_key=True)
+    n: Mapped[int] = mapped_column(Integer(), nullable=False, server_default=text("0"))
 
 
 class UserSummaryTable(Base):

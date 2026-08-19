@@ -21,15 +21,18 @@ own, so nothing outside tests may write to it. `create_user`, `update_user` and
 `delete_user` still exist for fixtures and are not to be called from `src/`.
 
 Tickets are not here. Zoho Desk owns them outright now, and they are read back
-over its API by `app.ticketing.zoho`. `ticket_events` is not an exception to
-that: it records that we *created* a ticket, never what the ticket says now.
+over its API by `app.ticketing.zoho`. How many the agent opened is not a table
+either: it is a count of the `inquiries` rows whose turn ended in one.
+
+`smalltalk` is the odd one out. It is the only module here that does not own a
+table of records -- just a tally of the greetings we deliberately do not store.
 """
 
 from app.repositories import (
     admin_users,
     inquiries,
     otp,
-    ticket_events,
+    smalltalk,
     user_summaries,
     users,
 )
@@ -54,7 +57,7 @@ __all__ = [
     "admin_users",
     "inquiries",
     "otp",
-    "ticket_events",
+    "smalltalk",
     "user_summaries",
     "users",
 ]

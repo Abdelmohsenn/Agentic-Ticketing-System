@@ -428,12 +428,13 @@ class ITI_Assistant:
             question=question,
             answer=answer,
             channel=channel,
-            # The gate already decided this: it says NO to greetings, thanks and
-            # small talk, which is exactly the line the analytics page needs. It
-            # also says NO to ticket-system questions on purpose -- see
-            # rag_gate_prompt.yaml -- and those are real inquiries, so a turn
-            # that called a tool counts even when the gate declined it.
-            is_inquiry=trace.gate or bool(turn.tools_used),
+            # The gate's answer, and nothing more. This used to be widened with
+            # `or bool(turn.tools_used)` so that ticket-flow turns still reached
+            # the table, because a turn that was not stored was lost entirely.
+            # `log_exchange` now decides storage on the tool calls itself, so
+            # this can go back to meaning the one thing it says: did this turn
+            # need the knowledge base.
+            is_inquiry=trace.gate,
             # None, not 0, when the gate said no: we did not search, which is a
             # different fact from searching and finding nothing.
             chunks_found=len(trace.chunks) if trace.gate else None,
@@ -515,11 +516,12 @@ class ITI_Assistant:
             question=question,
             answer=answer,
             channel="email",
-            # The same rule as the web path, from the same gate. This used to be
-            # a hardcoded True on the assumption that nobody writes an email for
-            # no reason, which is wrong: "thanks, that worked" is a whole email
-            # and it is not an inquiry.
-            is_inquiry=trace.gate or bool(turn.tools_used),
+            # The same rule as the web path, from the same gate. This was a
+            # hardcoded True once, on the assumption that nobody writes an email
+            # for no reason, which is wrong: "thanks, that worked" is a whole
+            # email and it is not an inquiry. It still reaches the table when it
+            # ran a tool -- see `log_exchange` -- just not as an inquiry.
+            is_inquiry=trace.gate,
             chunks_found=len(trace.chunks) if trace.gate else None,
             escalated=turn.escalated,
             tools_used=turn.tools_used or None,

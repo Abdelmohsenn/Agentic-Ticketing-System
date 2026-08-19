@@ -50,10 +50,8 @@ from app.agent.tools.verification import (
 )
 from app.auth import otp_service
 from app.core.config import get_settings
-from app.core.db import session_scope
 from app.core.phone import same_phone
 from app.mail.otp import mask_email
-from app.repositories import ticket_events as ticket_event_repo
 from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
@@ -793,42 +791,6 @@ async def _resolve_contact(
     )
 
 
-async def _record_ticket_event(
-    *,
-    zoho_ticket_id: str,
-    ticket_number: str | None,
-    classification: str | None,
-    config: RunnableConfig | None,
-) -> None:
-    """Note locally that we created this ticket. Never raises.
-
-    Analytics only -- it feeds the admin panel's ticket count and links the
-    ticket back to the conversation. Zoho has already accepted the ticket by the
-    time this runs, so a failure here must not turn a created ticket into an
-    error string for the user. It is logged and swallowed, the same bargain
-    `log_exchange` makes.
-    """
-    thread_id = thread_id_from(config)
-    if thread_id is None:
-        # Programmatic callers (handle_create_ticket) run without a config. The
-        # ticket is real either way, but with no thread there is nothing to link
-        # it to, and a placeholder would corrupt the per-conversation counts.
-        logger.info("Ticket %s created with no thread_id; not recorded locally", zoho_ticket_id)
-        return
-
-    try:
-        async with session_scope(_session_factory) as session:
-            await ticket_event_repo.log_ticket_event(
-                session,
-                zoho_ticket_id=zoho_ticket_id,
-                thread_id=thread_id,
-                ticket_number=ticket_number,
-                classification=classification,
-            )
-    except Exception:
-        logger.exception("Could not record ticket event for %s", zoho_ticket_id)
-
-
 async def _create_ticket_impl(
     subject: str,
     description: str,
@@ -891,12 +853,10 @@ async def _create_ticket_impl(
         ticket_number = result.get("ticketNumber")
         status = result.get("status", "Open")
 
-        await _record_ticket_event(
-            zoho_ticket_id=str(ticket_id),
-            ticket_number=str(ticket_number) if ticket_number else None,
-            classification=classification.value,
-            config=config,
-        )
+        # Nothing is written locally about the ticket. The agent's own ticket
+        # count comes off `inquiries.escalated`, which the channel sets on the
+        # same turn from this tool's success prefix, so there is no second
+        # table to drift out of step with Zoho.
         sla = get_settings().ticket_sla_hours
         return (
             f"{TICKET_CREATED_PREFIX} Ticket ID: {ticket_id}, Ticket "
