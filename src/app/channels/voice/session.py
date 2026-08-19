@@ -28,8 +28,9 @@ from google import genai
 from google.genai import types
 
 from app.agent.inquiry_log import log_exchange
-from app.channels.voice.prompt_loader import VOICE_SYSTEM_PROMPT
-from app.channels.voice.rag_tool import FUNCTION_DECLARATION, TOOL_NAME, search_knowledge_base
+from app.channels.voice.caller import Caller
+from app.channels.voice.prompt_loader import build_system_instruction
+from app.channels.voice.tools import FUNCTION_DECLARATIONS, CallState, run_tool
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
@@ -39,24 +40,38 @@ class VoiceConfigError(RuntimeError):
     """GEMINI_API_KEY is absent, so there is nothing to connect to."""
 
 
-def build_live_config(settings: Settings) -> dict[str, Any]:
+class _CallOver(Exception):
+    """This call is finished, for a reason that is not a failure.
+
+    Three of them: the caller asked for a human, the caller said goodbye, or
+    nobody said anything for long enough that the line was clearly abandoned.
+
+    An exception rather than a flag checked in a loop, because the close has to
+    unwind out of `receive()` from deep inside a turn. It is caught in `run()`.
+    """
+
+
+def build_live_config(settings: Settings, caller: Caller) -> dict[str, Any]:
     """The tuning surface, assembled from .env in one place.
 
     Dicts rather than `types.LiveConnectConfig` deliberately. The Live API is in
     preview and its python enums churn; string keys keep working across SDK
     bumps that rename a class.
+
+    The instruction is built per call, because who is on the line changes what
+    this agent is allowed to do and there is no way to tell it later.
     """
     config: dict[str, Any] = {
         # AUDIO only. The API rejects asking for AUDIO and TEXT together, which
         # is why the transcription fields below exist at all.
         "response_modalities": ["AUDIO"],
-        "system_instruction": VOICE_SYSTEM_PROMPT,
+        "system_instruction": build_system_instruction(caller),
         "temperature": settings.voice_temperature,
         # These two are the whole reason you can read what was said. Without
         # them you get audio and no idea what the model heard.
         "input_audio_transcription": {},
         "output_audio_transcription": {},
-        "tools": [{"function_declarations": [FUNCTION_DECLARATION]}],
+        "tools": [{"function_declarations": FUNCTION_DECLARATIONS}],
         "speech_config": {
             "voice_config": {"prebuilt_voice_config": {"voice_name": settings.voice_name}}
         },
@@ -71,9 +86,14 @@ def build_live_config(settings: Settings) -> dict[str, Any]:
         },
     }
 
-    # Absent by default. The model's own default is already `minimal`, and
-    # sending an unsupported field fails the whole connect, so an empty
-    # VOICE_THINKING_LEVEL means "do not send it".
+    # Empty means "do not send the field", which leaves the model on its own
+    # default of `minimal`.
+    #
+    # `minimal` is chosen by Google for latency, and it is the wrong default for
+    # an agent that has to decide to stop talking and call a tool. Under it this
+    # model will happily narrate an action it never took: it said the ticket was
+    # open, twice, with a different invented number each time. Raise this to
+    # `low` before blaming the prompt.
     if settings.voice_thinking_level:
         config["thinking_config"] = {"thinking_level": settings.voice_thinking_level}
 
@@ -83,13 +103,32 @@ def build_live_config(settings: Settings) -> dict[str, Any]:
 class VoiceSession:
     """One call. Owns the browser socket and the Gemini socket together."""
 
-    def __init__(self, websocket: WebSocket, settings: Settings) -> None:
+    def __init__(self, websocket: WebSocket, settings: Settings, caller: Caller) -> None:
         self._ws = websocket
         self._settings = settings
+        # Resolved before the session opened, so the greeting can use their
+        # name and an unknown number is handled in the first sentence rather
+        # than after a minute of describing a problem we cannot file.
+        self._caller = caller
         self._turn_started: float | None = None
         # Reset at the start of every turn, so the latency stat measures the
         # first audio byte of each answer rather than only the first answer.
         self._first_audio_sent = False
+        # "escalated" or "ended", set when the matching tool runs and acted on
+        # at the next turn_complete, so the closing line is heard in full.
+        self._hangup: str | None = None
+
+        # Bumped whenever the caller or the model actually says something. The
+        # watchdog reads it; audio frames do not count, because the microphone
+        # streams whether or not anyone is in the room.
+        self._last_activity = time.monotonic()
+
+        # What this call really did, as opposed to what the model says it did.
+        # Owned by Python, never writable by the model, and handed back to it on
+        # every tool reply. The caller cannot see Zoho, so if the model is the
+        # only record of whether a ticket exists, nobody can catch it being
+        # wrong until someone misses a deadline.
+        self._state = CallState()
 
         # One id for the whole call, so every turn of one conversation groups
         # together in the inquiry log. There is no thread id to inherit: a voice
@@ -110,27 +149,94 @@ class VoiceSession:
             )
 
         client = genai.Client(api_key=self._settings.gemini_api_key)
-        config = build_live_config(self._settings)
+        config = build_live_config(self._settings, self._caller)
         model = self._settings.voice_model
 
-        logger.info("Voice session opening on %s (voice=%s)", model, self._settings.voice_name)
+        logger.info(
+            "Voice session %s opening on %s (voice=%s, caller=%s)",
+            self._thread_id,
+            model,
+            self._settings.voice_name,
+            "known" if self._caller.is_known else "unknown",
+        )
 
         async with client.aio.live.connect(model=model, config=config) as session:
-            await self._emit("ready", {"model": model, "voice": self._settings.voice_name})
+            await self._emit(
+                "ready",
+                {
+                    "model": model,
+                    "voice": self._settings.voice_name,
+                    # Whether the caller was recognised, not who they are. The
+                    # page is a debug view, and printing a national ID onto a
+                    # screen is exactly what the prompt forbids saying aloud.
+                    "caller_known": self._caller.is_known,
+                    "caller_name": self._caller.full_name,
+                    # What the model was actually given. When it narrates an
+                    # action instead of taking it, the first question is always
+                    # "did it even have that tool?", and guessing at the answer
+                    # costs more than printing it.
+                    "tools": [d["name"] for d in FUNCTION_DECLARATIONS],
+                },
+            )
 
             up = asyncio.create_task(self._pump_browser_to_model(session), name="voice-up")
             down = asyncio.create_task(self._pump_model_to_browser(session), name="voice-down")
+            idle = asyncio.create_task(self._watchdog(), name="voice-idle")
 
-            # Whichever side dies first ends the call. Waiting on both would
-            # hang forever when the browser tab closes, because the Gemini
+            # Whichever finishes first ends the call. Waiting on all of them
+            # would hang forever when the browser tab closes, because the Gemini
             # socket stays happily open with nothing arriving.
-            done, pending = await asyncio.wait({up, down}, return_when=asyncio.FIRST_COMPLETED)
+            done, pending = await asyncio.wait(
+                {up, down, idle}, return_when=asyncio.FIRST_COMPLETED
+            )
             for task in pending:
                 task.cancel()
-            for task in done:
-                # Re-raises whatever actually went wrong, instead of letting a
-                # crashed pump look like a clean hangup.
-                task.result()
+            try:
+                for task in done:
+                    # Re-raises whatever actually went wrong, instead of letting
+                    # a crashed pump look like a clean hangup.
+                    task.result()
+            except _CallOver as over:
+                logger.info("Voice session %s ended (%s)", self._thread_id, over)
+
+    async def _watchdog(self) -> None:
+        """End a call nobody is on any more.
+
+        Without this a forgotten browser tab holds a Live session open until
+        Google's own limit, billed by the minute the whole time, and the caller
+        who wandered off is not coming back to close it.
+
+        Audio frames are not activity: the microphone streams a silent room just
+        as busily as a conversation. Only somebody actually saying something
+        counts, which is why `_last_activity` moves on transcripts alone.
+        """
+        timeout = self._settings.voice_idle_timeout_seconds
+        if timeout <= 0:
+            return
+
+        while True:
+            await asyncio.sleep(5)
+
+            # Once a hangup is pending, waiting on the closing line is a matter
+            # of seconds. If turn_complete never arrives after it, the call
+            # would otherwise sit open with the caller having been told goodbye,
+            # and whatever they say next starts a conversation nobody is having.
+            if self._hangup and time.monotonic() - self._last_activity >= 5:
+                logger.info(
+                    "Voice call %s: %s pending and gone quiet, closing",
+                    self._thread_id,
+                    self._hangup,
+                )
+                await self._emit("call_ended", {"reason": self._hangup})
+                raise _CallOver(self._hangup)
+
+            quiet_for = time.monotonic() - self._last_activity
+            if quiet_for >= timeout:
+                logger.info(
+                    "Voice call %s idle for %.0fs, closing", self._thread_id, quiet_for
+                )
+                await self._emit("call_ended", {"reason": "idle"})
+                raise _CallOver("idle")
 
     # ------------------------------------------------------------------
     # browser -> model
@@ -215,10 +321,12 @@ class VoiceSession:
         content = response.server_content
         if content:
             if content.input_transcription and content.input_transcription.text:
+                self._last_activity = time.monotonic()
                 self._question_parts.append(content.input_transcription.text)
                 await self._emit("user_text", {"text": content.input_transcription.text})
 
             if content.output_transcription and content.output_transcription.text:
+                self._last_activity = time.monotonic()
                 self._answer_parts.append(content.output_transcription.text)
                 await self._emit("model_text", {"text": content.output_transcription.text})
 
@@ -237,49 +345,62 @@ class VoiceSession:
                 await self._log_turn()
                 await self._emit("turn_complete", {})
 
+                if self._hangup:
+                    # The closing line has now been spoken in full. On a
+                    # handover, everything after this point is the telephony
+                    # layer's job; today that is nobody, so the call ends here
+                    # either way.
+                    logger.info(
+                        "Voice call %s closing (%s)", self._thread_id, self._hangup
+                    )
+                    await self._emit(
+                        "escalate" if self._hangup == "escalated" else "call_ended", {}
+                    )
+                    raise _CallOver(self._hangup)
+
         if response.tool_call:
             await self._handle_tool_call(session, response.tool_call)
 
     async def _handle_tool_call(self, session: Any, tool_call: Any) -> None:
-        """Run the RAG tool and hand the result back.
+        """Run every tool the model asked for and hand the results back.
 
         Function calling on this model is synchronous only: there is no
         NON_BLOCKING behaviour, so the model is silent for exactly as long as
-        this takes. That is why every stage is timed and reported.
+        this takes. That is why every stage is timed and reported, and why the
+        prompt makes it announce a ticket before opening one.
+
+        The caller's number goes to `run_tool` through the config, never as an
+        argument, so the model cannot reach it and cannot change it.
         """
         responses = []
 
         for call in tool_call.function_calls:
-            if call.name != TOOL_NAME:
-                logger.warning("Model called an unknown tool: %s", call.name)
-                responses.append(
-                    types.FunctionResponse(
-                        id=call.id,
-                        name=call.name,
-                        response={"error": f"Unknown tool {call.name}"},
-                    )
-                )
-                continue
-
-            query = (call.args or {}).get("query", "")
-            await self._emit("tool_call", {"name": call.name, "query": query})
+            args = dict(call.args or {})
+            logger.info("[%s] tool call: %s(%s)", self._thread_id, call.name, args)
+            await self._emit("tool_call", {"name": call.name, "args": args})
 
             try:
-                context, timing = await search_knowledge_base(
-                    query, top_k=self._settings.voice_top_k
+                outcome = await run_tool(
+                    call.name,
+                    args,
+                    thread_id=self._thread_id,
+                    caller_phone=self._caller.phone,
+                    state=self._state,
                 )
             except Exception as exc:
-                logger.exception("Voice RAG tool failed for query %r", query)
-                await self._emit("tool_error", {"error": str(exc)})
+                # run_tool handles its own failures, so reaching here means
+                # something broke outside a tool. The model still has to be
+                # told, or it waits for a response that never comes.
+                logger.exception("Voice tool %s crashed", call.name)
+                await self._emit("tool_error", {"name": call.name, "error": str(exc)})
                 responses.append(
                     types.FunctionResponse(
                         id=call.id,
                         name=call.name,
                         response={
                             "error": (
-                                "The knowledge base could not be reached. Tell the "
-                                "caller there is a technical problem and do not "
-                                "answer from memory."
+                                "That did not work because of a technical problem. "
+                                "Tell the caller plainly and do not invent an answer."
                             )
                         },
                     )
@@ -287,21 +408,20 @@ class VoiceSession:
                 continue
 
             await self._emit(
-                "tool_result",
-                {
-                    "hits": timing.hits,
-                    "embed_ms": round(timing.embed_ms, 1),
-                    "search_ms": round(timing.search_ms, 1),
-                    "total_ms": round(timing.total_ms, 1),
-                    "chars": len(context),
-                },
+                "tool_result", {"name": call.name, **outcome.telemetry}
             )
+
+            if outcome.hangup:
+                # Flagged, not acted on. The model has not spoken its closing
+                # line yet, so hanging up here would cut it off mid-sentence.
+                # The turn_complete handler does that.
+                self._hangup = outcome.hangup
 
             responses.append(
                 types.FunctionResponse(
                     id=call.id,
                     name=call.name,
-                    response={"result": context},
+                    response=outcome.result,
                 )
             )
 
@@ -320,6 +440,13 @@ class VoiceSession:
         answer = "".join(self._answer_parts)
         self._question_parts.clear()
         self._answer_parts.clear()
+
+        # Both sides at INFO. On a text channel you can scroll back and read
+        # what was said; here the words only exist as sound unless something
+        # writes them down, and "the model claimed X" is unfalsifiable without
+        # the transcript next to the tool calls in the same log.
+        logger.info("[%s] caller: %s", self._thread_id, question)
+        logger.info("[%s] agent:  %s", self._thread_id, answer)
 
         await log_exchange(thread_id=self._thread_id, question=question, answer=answer)
 
