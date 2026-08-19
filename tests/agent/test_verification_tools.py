@@ -266,16 +266,23 @@ def _normalised(national_id: str) -> dict:
     return validated.model_dump()
 
 
-async def test_the_national_id_is_required_for_a_ticket():
-    """It is optional in the old schema, and an optional id would let anyone
-    skip the gate by simply not supplying one."""
+async def test_the_national_id_is_optional_only_for_a_recognised_email_sender():
+    """personal_id is optional in the schema now -- the email channel omits it
+    on the first attempt and lets a recognised sender's address stand in for
+    it (see _resolve_contact). That must not become a way to skip the gate:
+    omitting it on any OTHER channel, where there is no sender address to
+    identify anyone by, is still refused.
+    """
     schema = definitions.CreateTicketInput.model_json_schema()
-    assert "personal_id" in schema["required"]
+    assert "personal_id" not in schema["required"]
 
-    with pytest.raises(Exception):
-        definitions.CreateTicketInput(
-            **{k: v for k, v in _ticket_args("x").items() if k != "personal_id"}
-        )
+    args = _normalised("x")
+    args["personal_id"] = None
+
+    # The web/WhatsApp config shape: a thread id but no sender address, so
+    # there is nothing to identify anyone by once personal_id is missing.
+    out = await definitions._create_ticket_impl(**args, config=cfg(THREAD))
+    assert out.startswith("TICKET NOT CREATED")
 
 
 async def test_the_legacy_create_handler_also_refuses(

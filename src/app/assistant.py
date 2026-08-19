@@ -30,6 +30,7 @@ from app.agent.inquiry_log import log_exchange
 from app.agent.llm import get_llm
 from app.agent.prompts.mail_service_flow_loader import MAIL_SERVICE_FLOW_PROMPT
 from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
+from app.agent.prompts.system import GUARDRAILS
 from app.agent.query_rewrite import rewrite_query
 from app.agent.tools.definitions import TICKET_CREATED_PREFIX
 from app.core.config import get_settings
@@ -44,11 +45,35 @@ _HISTORY_MAXLEN = 4
 
 _NO_KB_CONTEXT = "(no relevant knowledge base content found)"
 
+# Rendered into the mail prompt as {thread_state}. Stated as fact by Python
+# rather than inferred by the model, because "have I already offered?" is the
+# one thing it kept getting wrong: on a fresh thread it once replied with the
+# follow-up wording and never made the offer at all.
+_FIRST_CONTACT = (
+    "This is the FIRST message of this thread. You have never replied to this "
+    "person before, so you have asked them for nothing and they have given you "
+    "nothing. Anything that looks like an earlier exchange is not from this "
+    "thread and must be ignored."
+)
+
+# No reply count on purpose. `_history` is a deque capped at _HISTORY_MAXLEN,
+# so a number taken from it stops being true after a few turns, and a prompt
+# that states a wrong fact confidently is worse than one that states less.
+_CONTINUING = (
+    "You have ALREADY replied in this thread at least once. Everything the "
+    "user told you in it still counts, so do not ask again for anything they "
+    "have already given, and never repeat an offer you have already made."
+)
+
 _MAIL_CHANNEL_SYSTEM = (
     "You are the ITI email channel assistant. Each user message contains "
     "complete instructions and context for one incoming email. Follow them "
     "exactly. Use tools when the instructions say to. Your final reply must "
     "be plain-text email body only — no Subject line, no markdown, no tool names."
+    # The same limits the web channel gets. Email is the channel where a
+    # stranger can send us arbitrary text with no rate limit and no UI around
+    # it, so running it without these was the wrong way round.
+    f"\n\n{GUARDRAILS.rstrip()}\n"
 )
 
 # Lives in app.agent.fallbacks, not here: the inquiry repository has to
@@ -428,14 +453,35 @@ class ITI_Assistant:
         nobody writes an email whose entire body is "hi". Short of that it holds.
         """
         history = self._history[session_id]
-        search_query = rewrite_query(question, list(history))
-        trace = RagTrace(question=question)
-        context = await self.retrieve_context(search_query, trace)
+
+        # Gated, exactly as on the web. An email whose whole body is a national
+        # id and a phone number needs no knowledge base, and retrieval has no
+        # relevance floor, so ungated it would hand the model ten paragraphs
+        # about track prerequisites and invite it to answer with them.
+        context = ""
+        search_query = ""
+        if self.needs_retrieval(question):
+            search_query = rewrite_query(question, list(history))
+            context = await self.retrieve_context(search_query)
 
         kb_context = context if context.strip() else _NO_KB_CONTEXT
+
+        # Whether we have written to this thread before is a fact Python holds,
+        # so it is stated rather than left to the model. Asking it to work out
+        # "have I already offered?" from its own transcript is unreliable: it
+        # opened a brand new thread with the follow-up wording once, skipping
+        # the offer entirely. Computed here, it cannot be got wrong.
+        is_first_contact = not history
+        thread_state = _FIRST_CONTACT if is_first_contact else _CONTINUING
+
+        # session_id and first_contact are both logged because they are what
+        # you need to tell "the model misread the thread" apart from "the
+        # thread id changed and it genuinely was a new conversation".
         logger.info(
-            "Mail session %s: retrieved %d chars of KB context (query=%r)",
+            "Mail session %s from %s: first_contact=%s, %d chars of KB context (query=%r)",
             session_id,
+            sender_email,
+            is_first_contact,
             len(context),
             search_query,
         )
@@ -445,7 +491,7 @@ class ITI_Assistant:
             subject=subject or "(no subject)",
             message=question,
             knowledge_base_context=kb_context,
-            ticket_sla_hours=self.settings.ticket_sla_hours,
+            thread_state=thread_state,
         )
 
         turn = await self._invoke_agent(mail_prompt, session_id, sender_email=sender_email)

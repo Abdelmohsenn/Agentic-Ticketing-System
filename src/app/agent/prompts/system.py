@@ -100,3 +100,10 @@ def _load_info() -> dict:
     return config.get("iti_info") or {}
 
 SYSTEM_PROMPT = load_system_prompt()
+
+# Exported separately so channels that build their own system prompt can still
+# append them. The email channel ran without any for a while, which meant the
+# one channel where a stranger can send arbitrary text to our agent was also
+# the one with nothing stopping it answering outside ITI or following
+# instructions planted in the message body.
+GUARDRAILS = _load_guardrails()

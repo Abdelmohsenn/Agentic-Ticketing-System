@@ -40,6 +40,7 @@ from app.agent.tools.normalizer import (
     normalize_phone,
     normalize_program_name,
 )
+from app.agent.tools.session import end_chat_session_tool
 from app.agent.tools.verification import (
     request_otp_tool,
     sender_email_from,
@@ -50,6 +51,7 @@ from app.core.db import session_scope
 from app.mail.otp import mask_email
 from app.auth import otp_service
 from app.repositories import ticket_events as ticket_event_repo
+from app.core.config import get_settings
 from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
@@ -60,6 +62,11 @@ logger = logging.getLogger(__name__)
 # escalated: this tool also returns strings for a refusal and for a Zoho error,
 # and only this one means a ticket exists.
 TICKET_CREATED_PREFIX = "Ticket created successfully."
+# Where someone can file a ticket themselves. Offered alongside every request
+# for details, so a user who would rather not go back and forth by email has a
+# way out. Kept here, next to the message that quotes it, rather than repeated
+# in each channel's prompt.
+_SELF_SERVICE_URL = "https://ititic.zohodesk.com/portal/en/newticket"
 
 # What the model is told when the chat has not passed an OTP. Phrased as an
 # instruction because the model reads it as a tool result and decides what to
@@ -178,9 +185,22 @@ class CreateTicketInput(BaseModel):
     classification: Classification = Field(
         description="The ticket category, matching ITI's exact classification list."
     )
-    # Required, not optional. The verification gate is keyed on this id, so an
-    # optional one could be omitted to skip the gate entirely.
-    personal_id: str = Field(description="Applicant's national/personal ID (14 digits).")
+    # Optional ONLY because the email channel can identify a sender without it:
+    # if the address a message arrived from is on an ITI record, that record
+    # already carries the national ID, and asking a known person to type their
+    # own ID back is pointless. Everywhere else it is still required, and the
+    # tool refuses when it has neither an ID nor a recognised sender. It cannot
+    # be dropped to slip past the gate: an ID that IS supplied is checked
+    # exactly as before.
+    personal_id: str | None = Field(
+        default=None,
+        description=(
+            "Applicant's national/personal ID (14 digits). Leave empty on the "
+            "email channel for the first attempt: if the sender's address is "
+            "already on an ITI record, their ID is taken from it. The tool "
+            "will tell you if it needs one."
+        ),
+    )
     channel: Channel = Field(default=Channel.WEB, description="Source channel of the ticket.")
 
     # Near-miss enum values ("Intensive code camp", "مشكلة في الامتحان") would
@@ -281,7 +301,6 @@ _REQUIRED_TICKET_FIELDS = (
     "description",
     "program_name",
     "classification",
-    "personal_id",
 )
 
 
@@ -512,17 +531,23 @@ async def _identity_proven(national_id: str, config: RunnableConfig | None) -> b
 
 @dataclass(frozen=True)
 class _Contact:
-    """Either a refusal to relay, or the three contact fields to file under."""
+    """Either a refusal to relay, or the details to file the ticket under.
+
+    `national_id` is returned as well as taken in, because the caller does not
+    always have one: an email from a recognised sender is identified by address
+    alone, and the id comes off their record here.
+    """
 
     refusal: str | None = None
     contact_name: str = ""
     email: str = ""
     phone: str = ""
+    national_id: str = ""
 
 
 async def _resolve_contact(
     *,
-    personal_id: str,
+    personal_id: str | None,
     contact_name: str | None,
     email: str | None,
     phone: str | None,
@@ -534,13 +559,21 @@ async def _resolve_contact(
     Both doors into ticket creation go through here, so neither can drift into
     being the lax one.
 
-    Who the national id belongs to decides everything, and a lookup decides
-    that, never the caller. Nobody can claim to be unregistered to skip the
-    check on a real account:
+    Identity is established one of two ways, and a lookup decides, never the
+    caller. Nobody can claim to be unregistered to skip the check on a real
+    account:
 
-      on file in `users`   -> this chat must have passed an OTP for that id,
-                              and the name, email and phone come FROM THE
-                              RECORD. Whatever was passed in for those three is
+      no personal_id       -> resolve the person from the address the message
+                              arrived at us from. Only the email channel has
+                              one, and it is injected by the runtime, so this
+                              cannot be triggered by anything a user types. A
+                              sender already on an ITI record is known: their
+                              national id is ON that record, so asking them to
+                              type it back proves nothing and just costs a
+                              round trip.
+      on file in `users`   -> identity must be proven for that id, and the
+                              name, email and phone come FROM THE RECORD.
+                              Whatever was passed in for those three is
                               discarded. ITI's own record outranks anything
                               typed into a chat window, and that closes the
                               obvious attack: verify as yourself, then file a
@@ -552,6 +585,53 @@ async def _resolve_contact(
                               side. Making them verify would mean mailing a
                               code to an address we do not have.
     """
+    # No id supplied: try to recognise the sender instead. The address comes
+    # from the runtime config, so a body claiming a different one changes
+    # nothing here.
+    if not personal_id:
+        sender = sender_email_from(config)
+        if not sender:
+            return _Contact(
+                refusal=(
+                    "TICKET NOT CREATED. No national ID was given and this "
+                    "channel has no sender address to identify anyone by. Ask "
+                    "the user for their 14-digit National ID, then call this "
+                    "tool again."
+                )
+            )
+
+        async with _session_factory() as session:
+            sender_user = await user_repo.get_user_by_email(session, sender)
+
+        if sender_user is None:
+            logger.info("Sender address is not on any ITI record")
+            return _Contact(
+                refusal=(
+                    "TICKET NOT CREATED. We hold no ITI record for this "
+                    "sender, so we do not know who they are yet.\n"
+                    "If you have NOT yet asked them: reply asking for their "
+                    "full name, their 14-digit National ID and their phone "
+                    "number, and mention they can also open a ticket "
+                    f"themselves at {_SELF_SERVICE_URL}. Do not ask for their "
+                    "email address. Call no tool in that reply.\n"
+                    "If they have ALREADY given you those: you left the "
+                    "arguments empty. Call create_ticket again NOW and pass "
+                    "them: personal_id=<their National ID>, "
+                    "contact_name=<their full name>, phone=<their number>. "
+                    "Do not ask them again, you already have the answer."
+                )
+            )
+
+        # Known sender. Everything a ticket needs is on their record, and
+        # reading that inbox already proved it is them.
+        logger.info("Recognised sender by address, using their record")
+        return _Contact(
+            contact_name=f"{sender_user.first_name} {sender_user.last_name}".strip(),
+            email=sender_user.email or sender,
+            phone=sender_user.mobile_no or "",
+            national_id=sender_user.user_national_id,
+        )
+
     async with _session_factory() as session:
         known_user = await user_repo.get_user(session, personal_id)
 
@@ -597,6 +677,7 @@ async def _resolve_contact(
             contact_name=f"{known_user.first_name} {known_user.last_name}".strip(),
             email=known_user.email,
             phone=known_user.mobile_no or "",
+            national_id=personal_id,
         )
 
     logger.info("Creating a ticket for an unregistered submitter, no OTP required")
@@ -629,7 +710,12 @@ async def _resolve_contact(
             )
         )
 
-    return _Contact(contact_name=contact_name or "", email=email or "", phone=phone or "")
+    return _Contact(
+        contact_name=contact_name or "",
+        email=email or "",
+        phone=phone or "",
+        national_id=personal_id,
+    )
 
 
 async def _record_ticket_event(
@@ -673,7 +759,7 @@ async def _create_ticket_impl(
     description: str,
     program_name: ProgramName,
     classification: Classification,
-    personal_id: str,
+    personal_id: str | None = None,
     contact_name: str | None = None,
     email: str | None = None,
     phone: str | None = None,
@@ -699,7 +785,11 @@ async def _create_ticket_impl(
     if resolved.refusal:
         return resolved.refusal
 
+    # Everything comes back off `resolved`, including the national id: on the
+    # email channel a recognised sender is identified by address alone, so the
+    # id was read from their record rather than supplied by the caller.
     contact_name, email, phone = resolved.contact_name, resolved.email, resolved.phone
+    personal_id = resolved.national_id
 
     try:
         ticket_request = TicketRequest(
@@ -732,8 +822,14 @@ async def _create_ticket_impl(
             classification=classification.value,
             config=config,
         )
-
-        return f"{TICKET_CREATED_PREFIX} Ticket ID: {ticket_id}, Ticket Number: {ticket_number}, Status: {status}"
+        sla = get_settings().ticket_sla_hours
+        return (
+            f"{TICKET_CREATED_PREFIX} Ticket ID: {ticket_id}, Ticket "
+            f"Number: {ticket_number}, Status: {status}. Tell the user their "
+            f"ticket is open and the team will get back to them within {sla} "
+            "hours. Do not promise anything sooner. Ask them for nothing "
+            "further, the ticket is already open."
+        )
 
     except ZohoAdapterError as e:
         logger.error("Ticket creation failed: %s", e)
@@ -936,6 +1032,7 @@ get_my_tickets_tool = StructuredTool.from_function(
 tools = [
     check_national_id_tool,
     create_ticket_tool,
+    end_chat_session_tool,
     get_my_tickets_tool,
     request_otp_tool,
     verify_otp_tool,
@@ -970,7 +1067,10 @@ async def handle_create_ticket(arguments: dict, session=None, config=None) -> di
     if missing:
         raise ToolExecutionError(f"Missing required field: {', '.join(missing)}")
 
-    national_id = arguments["personal_id"]
+    # personal_id may legitimately be absent: on the email channel a sender
+    # already on an ITI record is identified by their address, and their id
+    # comes off that record inside the helper below.
+    national_id = arguments.get("personal_id")
 
     # Same helper the tool uses, so the two doors cannot drift apart. It settles
     # the OTP gate and where the contact details come from in one place.
@@ -993,7 +1093,7 @@ async def handle_create_ticket(arguments: dict, session=None, config=None) -> di
         description=arguments["description"],
         program_name=ProgramName(arguments["program_name"]).value,
         classification=Classification(arguments["classification"]).value,
-        personal_id=national_id,
+        personal_id=resolved.national_id,
         channel=Channel(arguments.get("channel", "web")).value,
     )
 

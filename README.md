@@ -59,6 +59,32 @@ The Messenger webhook server:
 uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
+### The session summary worker
+
+```bash
+uv run python -m app.summarizer.runner
+```
+
+Keeps `user_summaries` up to date. When a conversation ends the assistant
+rewrites a short profile of that user — what they chose, what we promised them,
+what is still open. Decisions, not the questions they asked.
+
+A conversation ends two ways. The user says they are satisfied and the agent
+calls `end_chat_session`, which writes the summary there and then, with no
+worker involved. Or they simply stop replying, and this worker notices the
+silence (`SESSION_IDLE_MINUTES`, default 5) and writes it instead.
+
+**Run exactly one copy.** There is no locking, so a second would find the same
+idle threads and pay for the same summary twice. It is safe to stop and restart
+at any point: nothing is held in memory, and a summary is never written twice
+for the same exchanges.
+
+Only users who verified with an OTP get a summary. `user_summaries` is keyed by
+national ID, and an anonymous thread has no one to attribute it to.
+
+Everything else runs fine without this worker. Conversations users end politely
+still get summarised; the ones they abandon just do not.
+
 ## how to run voice channel
 
 Its own app, not `app.web`. That one only has the Messenger webhook, so
