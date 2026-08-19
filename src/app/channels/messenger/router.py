@@ -7,7 +7,6 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from starlette.responses import PlainTextResponse
 
 from app.assistant import ITI_Assistant
-
 from app.channels.messenger.client import send_message
 from app.channels.messenger.security import verify_signature
 

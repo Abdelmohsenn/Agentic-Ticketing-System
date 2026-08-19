@@ -7,15 +7,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from app.assistant import ITI_Assistant
 from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
+from app.assistant import ITI_Assistant
 from app.contracts.llm import Message
+from app.core.config import get_settings
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
-from app.rag.retrieval.pgvector import PgVectorRetriever
 from app.rag.ingestion.pipeline import ingest_directory
-from app.core.config import get_settings
+from app.rag.retrieval.pgvector import PgVectorRetriever
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 

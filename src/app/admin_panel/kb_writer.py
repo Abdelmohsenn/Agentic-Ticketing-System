@@ -17,7 +17,7 @@ import json
 import logging
 import os
 import tempfile
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -117,7 +117,7 @@ def backup_kb(path: Path | None = None) -> Path:
     path = path or KB_PATH
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
 
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+    stamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
     target = BACKUP_DIR / f"{path.stem}.{stamp}.json"
 
     # Same second, second upload -- do not overwrite the earlier one.
@@ -291,7 +291,7 @@ def rename_track(track_id: int, new_name: str, path: Path | None = None) -> dict
         raise KbError("A track name cannot be empty.")
 
     data = load_kb(path)
-    folder, old_name, track = find_track(data, track_id)
+    folder, old_name, _track = find_track(data, track_id)
     count_before = _count_tracks(data)
 
     if new_name == old_name:

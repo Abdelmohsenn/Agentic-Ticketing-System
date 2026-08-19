@@ -452,10 +452,10 @@ class ITI_Assistant:
     ) -> str:
         """Answer one incoming email using pgvector context and the mail flow prompt.
 
-        Every row this writes is logged as an inquiry. There is no RAG gate on
-        this path -- retrieval is unconditional -- so there is no per-message
-        classification to record, and the assumption standing in for it is that
-        nobody writes an email whose entire body is "hi". Short of that it holds.
+        Every row this writes is logged as an inquiry. The RAG gate runs here
+        just as it does on the web, so `chunks_found` is the retrieved count
+        when the gate opened and None when it did not, which is the same
+        distinction `answer` records.
         """
         history = self._history[session_id]
 
@@ -463,11 +463,14 @@ class ITI_Assistant:
         # id and a phone number needs no knowledge base, and retrieval has no
         # relevance floor, so ungated it would hand the model ten paragraphs
         # about track prerequisites and invite it to answer with them.
+        trace = RagTrace(question=question)
         context = ""
         search_query = ""
-        if self.needs_retrieval(question, list(history)):
+        trace.gate = self.needs_retrieval(question, list(history))
+        if trace.gate:
             search_query = rewrite_query(question, list(history))
-            context = await self.retrieve_context(search_query)
+            trace.rewritten_query = search_query
+            context = await self.retrieve_context(search_query, trace)
 
         kb_context = context if context.strip() else _NO_KB_CONTEXT
 
@@ -512,7 +515,7 @@ class ITI_Assistant:
             answer=answer,
             channel="email",
             is_inquiry=True,
-            chunks_found=len(trace.chunks),
+            chunks_found=len(trace.chunks) if trace.gate else None,
             escalated=turn.escalated,
             tools_used=turn.tools_used or None,
         )

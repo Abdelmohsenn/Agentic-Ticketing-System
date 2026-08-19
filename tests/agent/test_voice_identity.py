@@ -261,7 +261,7 @@ async def test_a_caller_cannot_open_a_ticket_on_someone_elses_id(
         args, config=voice_cfg(user.mobile_no)
     )
 
-    assert out.startswith("TICKET NOT CREATED") or out.startswith("REFUSED")
+    assert out.startswith(("TICKET NOT CREATED", "REFUSED"))
     assert "request" not in zoho
 
 

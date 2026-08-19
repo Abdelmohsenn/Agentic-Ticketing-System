@@ -48,12 +48,12 @@ from app.agent.tools.verification import (
     thread_id_from,
     verify_otp_tool,
 )
-from app.core.db import session_scope
-from app.mail.otp import mask_email
 from app.auth import otp_service
-from app.repositories import ticket_events as ticket_event_repo
 from app.core.config import get_settings
+from app.core.db import session_scope
 from app.core.phone import same_phone
+from app.mail.otp import mask_email
+from app.repositories import ticket_events as ticket_event_repo
 from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
@@ -386,10 +386,7 @@ def _is_placeholder(value: str | None) -> bool:
 
     # Repeated-digit filler: 0000000000, 11111111111111, etc.
     digits = re.sub(r"\D", "", v)
-    if len(digits) >= 6 and len(set(digits)) == 1:
-        return True
-
-    return False
+    return len(digits) >= 6 and len(set(digits)) == 1
 
 
 _EMAIL_PATTERN = re.compile(r"^[^@\s]+@[^@\s]+\.[a-zA-Z]{2,}$")
@@ -913,7 +910,7 @@ async def _create_ticket_impl(
         logger.error("Ticket creation failed: %s", e)
         return f"Failed to create ticket: {e}"
     except Exception as e:
-        logger.error("Unexpected error creating ticket: %s", e, exc_info=True)
+        logger.exception("Unexpected error creating ticket: %s", e)
         return f"Failed to create ticket: {e}"
 
 
@@ -1025,7 +1022,7 @@ async def _get_my_tickets_impl(
             "shortly."
         )
     except Exception as e:
-        logger.error("Failed to retrieve tickets for user %s: %s", national_id, e, exc_info=True)
+        logger.exception("Failed to retrieve tickets for user %s: %s", national_id, e)
         return f"Failed to retrieve user tickets: {e}"
 
 

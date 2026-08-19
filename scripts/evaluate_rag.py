@@ -38,15 +38,6 @@ if hasattr(sys.stdout, "reconfigure"):
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from app.agent.agent import build_agent
-from app.agent.llm import get_llm
-from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
-from app.agent.query_rewrite import rewrite_query
-from app.core.config import get_settings
-from app.core.container import get_container, get_session
-from app.rag.embeddings.provider import get_embedding_provider
-from app.rag.retrieval.pgvector import PgVectorRetriever
-
 from datasets import Dataset
 from langchain_huggingface import HuggingFaceEmbeddings
 from langchain_ollama import ChatOllama
@@ -60,6 +51,15 @@ from ragas.metrics import (
     faithfulness,
 )
 from ragas.run_config import RunConfig
+
+from app.agent.agent import build_agent
+from app.agent.llm import get_llm
+from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
+from app.agent.query_rewrite import rewrite_query
+from app.core.config import get_settings
+from app.core.container import get_container, get_session
+from app.rag.embeddings.provider import get_embedding_provider
+from app.rag.retrieval.pgvector import PgVectorRetriever
 
 # Ollama Cloud can't keep up with ragas' default 16 concurrent judge calls per
 # row (answer_relevancy alone issues 3 LLM calls/row on top of the other

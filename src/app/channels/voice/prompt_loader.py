@@ -12,11 +12,10 @@ reply in it. So the language rule has to be a prompt rule. Setting language_code
 and expecting it to change what you hear is the trap here.
 """
 
+import logging
 from pathlib import Path
 
 import yaml
-
-import logging
 
 from app.agent import prompts as _prompts_package
 from app.agent.prompts.system import GUARDRAILS, load_info
