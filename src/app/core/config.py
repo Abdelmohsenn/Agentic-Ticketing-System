@@ -164,10 +164,11 @@ class Settings(BaseSettings):
     voice_model: str = "gemini-3.1-flash-live-preview"
     voice_name: str = "Kore"
     voice_temperature: float = 0.3
-    # Blank means "do not send the field", which leaves the model on its own
-    # default of `minimal`. Only set this once you have a routing problem to
-    # fix, because thinking costs latency on every single turn.
-    voice_thinking_level: str = ""
+    # minimal | low | medium | high, or blank to send no field and leave the
+    # model on its own default of `minimal`. That default is tuned for latency
+    # and is the wrong one here: under it the model narrates tool calls it
+    # never makes. See the note in .env.example.
+    voice_thinking_level: str = "low"
     # How eager the model is to decide you started and stopped speaking.
     voice_vad_start_sensitivity: str = "START_SENSITIVITY_HIGH"
     voice_vad_end_sensitivity: str = "END_SENSITIVITY_LOW"
@@ -180,6 +181,13 @@ class Settings(BaseSettings):
     # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
     # has to start speaking within a second, and the tool call is synchronous.
     voice_top_k: int = 5
+
+    # Hang up on a call nobody is speaking on. A browser tab left open holds a
+    # Live session, billed per minute, until Google's own limit. Measured from
+    # the last thing either side actually said, not from the last audio frame:
+    # a microphone streams a silent room just as busily as a conversation.
+    # 0 disables it.
+    voice_idle_timeout_seconds: int = 40
     # Signs the admin panel's session cookies. Optional here so the chat app,
     # main.py and the tests keep starting without it; the panel itself refuses
     # to serve a page until it is set, and says so. A default would be worse
