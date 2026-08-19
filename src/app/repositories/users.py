@@ -26,10 +26,11 @@ from __future__ import annotations
 
 from datetime import date
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.phone import PHONE_KEY_LENGTH, phone_key
 from app.models import UserTable
 from app.repositories.errors import (
     UNIQUE_VIOLATION,
@@ -103,8 +104,41 @@ async def get_user_or_raise(session: AsyncSession, national_id: str) -> UserTabl
 
 
 async def get_user_by_mobile(session: AsyncSession, mobile_no: str) -> UserTable | None:
+    """Exact string match. Use `get_user_by_phone` unless you mean exactly this."""
     stmt = select(UserTable).where(UserTable.mobile_no == mobile_no)
     return (await session.execute(stmt)).scalar_one_or_none()
+
+
+async def get_user_by_phone(session: AsyncSession, phone: str | None) -> UserTable | None:
+    """Find a user by phone number, however either side is written.
+
+    Matches on the last 10 digits, which is the whole of an Egyptian mobile once
+    the separators, the country code and the trunk zero are gone. `+201150000123`
+    and `0115 000 0123` are the same line and both find the same row.
+
+    Both sides get the same treatment: the column is stripped in SQL exactly as
+    `phone_key` strips the argument in Python, because ITI's records are typed by
+    people and do not all use one format either.
+
+    Returns None for a number with fewer than 10 digits, without querying. A
+    short or absent number identifies nobody, and matching it against rows whose
+    phone column is also short would hand back an arbitrary stranger.
+
+    This cannot use the index on `mobile_no`: the expression makes it a
+    sequential scan. Fine while `users` is a stand-in table; when it is ITI's
+    real one, add an index on the same expression rather than changing this.
+    """
+    key = phone_key(phone)
+    if key is None:
+        return None
+
+    column_digits = func.regexp_replace(UserTable.mobile_no, r"[^0-9]", "", "g")
+    stmt = select(UserTable).where(func.right(column_digits, PHONE_KEY_LENGTH) == key)
+    # Numbers are unique per person, but the column's unique constraint is on
+    # the raw string, so two differently formatted copies of one line could in
+    # principle both be stored. Take the first rather than raising: refusing to
+    # identify someone because of a data entry problem is the worse failure.
+    return (await session.execute(stmt.limit(1))).scalar_one_or_none()
 
 
 async def user_exists(session: AsyncSession, national_id: str) -> bool:
