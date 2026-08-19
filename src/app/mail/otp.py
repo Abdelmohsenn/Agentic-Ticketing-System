@@ -11,6 +11,7 @@ trip, which is the same trap the embedding code hits.
 from __future__ import annotations
 
 import asyncio
+import html
 import logging
 import smtplib
 from email.mime.multipart import MIMEMultipart
@@ -33,11 +34,23 @@ def _build_message(*, sender: str, receiver: str, code: str, ttl_minutes: int) -
         "This is an automated message, please do not reply."
     )
 
-    msg = MIMEMultipart()
+    html_body = f"""<!DOCTYPE html>
+<html>
+  <body style="font-family:Arial,Helvetica,sans-serif;line-height:1.5;color:#222;">
+    <p>Your OTP code is:</p>
+    <p style="font-size:28px;letter-spacing:4px;font-weight:bold;">{html.escape(code)}</p>
+    <p>This code expires in {ttl_minutes} minutes. Do not share it with anyone.</p>
+    <p>If you did not ask for this code, ignore this email.</p>
+    <p style="color:#666;font-size:13px;">This is an automated message, please do not reply.</p>
+  </body>
+</html>
+"""
+    msg = MIMEMultipart("alternative")
     msg["From"] = f"ITI Ticketing System - No Reply <{sender}>"
     msg["To"] = receiver
     msg["Subject"] = "[ITI Ticketing System] Your verification code"
-    msg.attach(MIMEText(body, "plain"))
+    msg.attach(MIMEText(body, "plain", "utf-8"))
+    msg.attach(MIMEText(html_body, "html", "utf-8"))
     return msg
 
 
