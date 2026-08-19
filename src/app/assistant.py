@@ -25,6 +25,7 @@ from langchain_core.messages import ToolMessage
 
 from app.agent.agent import build_agent
 from app.agent.fallbacks import TOOL_CALL_FAILED_MESSAGE
+from app.agent.guardrail_check import GuardrailVerdict, check_reply
 from app.agent.inquiry_log import log_exchange
 from app.agent.llm import get_llm
 from app.agent.prompts.mail_service_flow_loader import MAIL_SERVICE_FLOW_PROMPT
@@ -76,6 +77,17 @@ class RagTrace:
     retrieval_ms: float = 0.0
     total_ms: float = 0.0
     error: str | None = None
+    # None until the guardrail review runs -- distinguishes "not checked yet"
+    # from an actual Pass, since the review happens after the trace is built.
+    guardrail_verdict: str | None = None
+    guardrail_reason: str = ""
+
+    def _guardrail_line(self) -> str:
+        if self.guardrail_verdict is None:
+            return "guardrail:  not checked"
+        if self.guardrail_verdict == "Pass":
+            return "guardrail:  PASS"
+        return f"guardrail:  RESEND ({self.guardrail_reason or 'no reason given'}) -- reply was regenerated once"
 
     def as_text(self) -> str:
         lines = [
@@ -86,6 +98,7 @@ class RagTrace:
 
         if not self.gate:
             lines.append(f"total:      {self.total_ms:.0f} ms")
+            lines.append(self._guardrail_line())
             lines.append(
                 "\nNo retrieval on purpose. The gate judged this message not to "
                 "need the knowledge base (a greeting, an OTP code, a ticket "
@@ -101,6 +114,7 @@ class RagTrace:
             f"retrieval:  {self.retrieval_ms:.0f} ms",
             f"total:      {self.total_ms:.0f} ms",
             f"context:    {self.context_chars} chars in {len(self.chunks)} chunk(s)",
+            self._guardrail_line(),
         ]
         if self.error:
             lines.append(f"ERROR:      {self.error}")
@@ -333,6 +347,34 @@ class ITI_Assistant:
 
         turn = await self._invoke_agent(content, session_id)
         answer = turn.text
+
+        # One independent review pass on the draft before it enters history, gets
+        # logged, or goes back to the user. Not a loop: if the reviewer flags the
+        # resend too, that second reply ships anyway -- a reply that is imperfect
+        # beats one that never arrives because two automated reviewers disagree
+        # forever.
+        review = await check_reply(question, answer)
+        trace.guardrail_verdict = review.verdict.value
+        trace.guardrail_reason = review.reason
+        if review.verdict is GuardrailVerdict.PASS:
+            logger.info("Guardrail passed session %s reply", session_id)
+        else:
+            logger.warning(
+                "Guardrail flagged session %s reply (%s); resending once",
+                session_id,
+                review.reason,
+            )
+            careful_content = (
+                f"{content}\n\n"
+                "Your previous draft reply to this exact message was flagged by a "
+                "safety reviewer for this reason: "
+                f"{review.reason or 'a rules violation'}. Answer again, and be "
+                "careful to follow your instructions and guardrails exactly this "
+                "time."
+            )
+            turn = await self._invoke_agent(careful_content, session_id)
+            answer = turn.text
+
         history.append(("user", question))
         history.append(("assistant", answer))
 
