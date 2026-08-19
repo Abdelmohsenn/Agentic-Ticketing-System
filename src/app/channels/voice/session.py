@@ -30,10 +30,24 @@ from google.genai import types
 from app.agent.inquiry_log import log_exchange
 from app.channels.voice.caller import Caller
 from app.channels.voice.prompt_loader import build_system_instruction
-from app.channels.voice.tools import FUNCTION_DECLARATIONS, CallState, run_tool
+from app.channels.voice.tools import (
+    CREATE_TICKET_TOOL_NAME,
+    END_CALL_TOOL_NAME,
+    FUNCTION_DECLARATIONS,
+    RAG_TOOL_NAME,
+    CallState,
+    run_tool,
+)
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+
+# Tools that do not make a turn worth logging. `end_call` is the caller saying
+# goodbye, which is the exact small talk the inquiry log exists to keep out; the
+# other four are all real interactions. Asking a question, filing a ticket,
+# checking one, and giving up and asking for a human are each something IT
+# support would want to read back.
+_NON_INQUIRY_TOOLS = frozenset({END_CALL_TOOL_NAME})
 
 
 class VoiceConfigError(RuntimeError):
@@ -140,6 +154,16 @@ class VoiceSession:
         # event. Both are cleared on turn_complete and on a barge-in.
         self._question_parts: list[str] = []
         self._answer_parts: list[str] = []
+
+        # What this turn's tools did, which is how a voice turn gets classified
+        # for the inquiry log. There is no RAG gate on this channel and there
+        # does not need to be one: the model reaches the knowledge base through
+        # a tool, so "did this turn need retrieval" is something we watched
+        # happen rather than something a second model has to guess at. Cleared
+        # with the transcript parts, on turn_complete and on a barge-in.
+        self._turn_tools: list[str] = []
+        self._turn_rag_hits: int | None = None
+        self._turn_opened_ticket = False
 
     async def run(self) -> None:
         if not self._settings.gemini_api_key:
@@ -339,6 +363,11 @@ class VoiceSession:
                 # the caller as having been told something they never heard.
                 self._question_parts.clear()
                 self._answer_parts.clear()
+                # And the tool record with it. Those calls belong to the
+                # exchange that was just cancelled; carried into the next turn
+                # they would classify a plain "sorry, what?" as an inquiry and
+                # attribute someone else's chunk count to it.
+                self._reset_turn_tools()
                 await self._emit("interrupted", {})
 
             if content.turn_complete:
@@ -379,6 +408,12 @@ class VoiceSession:
             logger.info("[%s] tool call: %s(%s)", self._thread_id, call.name, args)
             await self._emit("tool_call", {"name": call.name, "args": args})
 
+            # Recorded before the call runs, so a tool that crashes still counts
+            # as an attempt. `tools_used` exists precisely to tell a ticket that
+            # was refused at the identity gate apart from a turn that never
+            # tried to open one, and a crash is the same kind of fact.
+            self._turn_tools.append(call.name)
+
             try:
                 outcome = await run_tool(
                     call.name,
@@ -411,6 +446,24 @@ class VoiceSession:
                 "tool_result", {"name": call.name, **outcome.telemetry}
             )
 
+            # The same two numbers the web path takes off its RagTrace, read
+            # here off the telemetry the tools already report. Summed rather
+            # than assigned: the model can ask the knowledge base twice in one
+            # turn, and the log should say how much it got in total.
+            if call.name == RAG_TOOL_NAME:
+                self._turn_rag_hits = (self._turn_rag_hits or 0) + outcome.telemetry.get(
+                    "hits", 0
+                )
+
+            # `is False`, not falsy. A refusal reports True and a crash reports
+            # no `refused` key at all, and neither of those opened a ticket.
+            # Only the success path sets it to False.
+            if (
+                call.name == CREATE_TICKET_TOOL_NAME
+                and outcome.telemetry.get("refused") is False
+            ):
+                self._turn_opened_ticket = True
+
             if outcome.hangup:
                 # Flagged, not acted on. The model has not spoken its closing
                 # line yet, so hanging up here would cut it off mid-sentence.
@@ -429,26 +482,60 @@ class VoiceSession:
 
     # ------------------------------------------------------------------
 
+    def _reset_turn_tools(self) -> None:
+        self._turn_tools.clear()
+        self._turn_rag_hits = None
+        self._turn_opened_ticket = False
+
     async def _log_turn(self) -> None:
         """Write the finished turn to the inquiry log and start a fresh one.
 
         Fragments are joined with no separator. The Live API splits a
         transcript mid-sentence and carries its own leading spaces, so joining
         on a space would put gaps inside words.
+
+        Only turns that used a tool are written. On the text channels a gate
+        model decides that; here the tools are the evidence. The model answers
+        "hello" and "thanks for your help" out of its system instruction and
+        touches nothing, so a turn with no tool call is small talk by
+        construction. The one tool that does not count is `end_call`, which is
+        how goodbye reaches us.
+
+        This misses a real question the model answered from its instruction
+        without searching. That is the price of watching instead of asking, and
+        it errs the way the log wants: it under-reports rather than filling the
+        table with greetings.
         """
         question = "".join(self._question_parts)
         answer = "".join(self._answer_parts)
+        # Snapshotted before the reset, because log_exchange is awaited and the
+        # next turn's transcript can start arriving while it is in flight.
+        tools = list(self._turn_tools)
+        rag_hits = self._turn_rag_hits
+        opened_ticket = self._turn_opened_ticket
         self._question_parts.clear()
         self._answer_parts.clear()
+        self._reset_turn_tools()
 
-        # Both sides at INFO. On a text channel you can scroll back and read
-        # what was said; here the words only exist as sound unless something
-        # writes them down, and "the model claimed X" is unfalsifiable without
-        # the transcript next to the tool calls in the same log.
+        # Both sides at INFO, whether or not the row is written. On a text
+        # channel you can scroll back and read what was said; here the words
+        # only exist as sound unless something writes them down, and "the model
+        # claimed X" is unfalsifiable without the transcript next to the tool
+        # calls in the same log. The inquiry filter is about what IT support
+        # reads later, not about what this call is allowed to say out loud.
         logger.info("[%s] caller: %s", self._thread_id, question)
         logger.info("[%s] agent:  %s", self._thread_id, answer)
 
-        await log_exchange(thread_id=self._thread_id, question=question, answer=answer)
+        await log_exchange(
+            thread_id=self._thread_id,
+            question=question,
+            answer=answer,
+            channel="voice",
+            is_inquiry=bool(set(tools) - _NON_INQUIRY_TOOLS),
+            chunks_found=rag_hits,
+            escalated=opened_ticket,
+            tools_used=tools or None,
+        )
 
     def _since_turn_start(self) -> float | None:
         if self._turn_started is None:
