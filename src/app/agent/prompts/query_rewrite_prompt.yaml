@@ -14,11 +14,19 @@ query_rewrite_prompt: |
       History mentions the AI and Machine Learning track
       Question: "how many hours is this track?"
       Output:   "How many hours is the AI and Machine Learning track?"
+  - DO carry the QUESTION forward, not only the subject. Some follow-ups name
+    a new subject and nothing else — "what about X?", "and X?", "X?". They are
+    not new questions: what is being asked is whatever was asked in the turn
+    before, applied to the new subject. Find that question in the history and
+    ask it again about X.
+        History mentions: "How many hours is the Data Science track?"
+        Question: "what about Cyber Security?"
+        Output:   "How many hours is the Cyber Security track?"
   - DO keep the user's intent EXACTLY as they meant it.
   - DO return the question UNCHANGED when it already stands on its own.
   - DO return the question UNCHANGED when the subject is not in the conversation.
-  - DO keep the same language the user wrote in. Arabic stays Arabic.
-    English stays English.
+  - Always return the re written query in English, even if the conversation is
+    in Arabic.
   - DO correct spelling and grammar mistakes while rewriting.
   - DO reply with the question and nothing else.
   - DO expand these abbreviations to the full track name ALWAYS, whether or not
@@ -88,6 +96,11 @@ query_rewrite_prompt: |
             Assistant: We offer 32 tracks across 7 categories.
   Question: what about the salary there?
   Output:   What about the salary there?
+
+  History:  User: What are the certifications in Cyber Security?
+            Assistant: RHCSA, AWS-SAA-C03, CKA, NCP-MCI.
+  Question: and Data Science?
+  Output:   What are the certifications in the Data Science track?
 
   History:  (no earlier messages)
   Question: What are the total courses in ai and ml track

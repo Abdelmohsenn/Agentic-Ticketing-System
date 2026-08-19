@@ -122,6 +122,9 @@ async def extract_track(document_text: str) -> TrackDocument:
     try:
         return await _extract_freetext(document_text)
     except (ValidationError, json.JSONDecodeError, ExtractionError) as exc:
+        # Python clears the `as` name when the block ends, so the complaint has
+        # to be copied out here for the retry note below to be able to quote it.
+        first_failure = str(exc)
         logger.info("First text-path attempt failed (%s); retrying once", exc)
 
     # One retry, with the complaint attached. Not a loop: a model that fails
@@ -132,7 +135,7 @@ async def extract_track(document_text: str) -> TrackDocument:
             document_text,
             note=(
                 "Your previous reply was rejected: "
-                f"{exc}\n"
+                f"{first_failure}\n"
                 "Return the corrected JSON object, and nothing else."
             ),
         )

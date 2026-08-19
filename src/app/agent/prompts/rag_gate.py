@@ -9,7 +9,7 @@ def load_rag_gate_prompt() -> str:
     if not PROMPT_YAML_PATH.exists():
         raise FileNotFoundError(f"RAG gate prompt file not found: {PROMPT_YAML_PATH}")
 
-    with open(PROMPT_YAML_PATH, "r", encoding="utf-8") as f:
+    with open(PROMPT_YAML_PATH, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     prompt = config.get("rag_gate_prompt")

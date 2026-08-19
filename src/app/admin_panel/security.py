@@ -93,7 +93,10 @@ def hash_password(password: str) -> str:
         p=_PARALLELISM,
         dklen=_KEY_BYTES,
     )
-    encode = lambda raw: base64.b64encode(raw).decode("ascii")
+
+    def encode(raw: bytes) -> str:
+        return base64.b64encode(raw).decode("ascii")
+
     return f"{SCHEME}${_COST}${_BLOCK_SIZE}${_PARALLELISM}${encode(salt)}${encode(key)}"
 
 

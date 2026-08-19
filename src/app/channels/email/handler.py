@@ -1,7 +1,9 @@
 import asyncio
 import email
+import html as html_lib
 import imaplib
 import logging
+import re
 import smtplib
 from email.header import decode_header
 from email.mime.multipart import MIMEMultipart
@@ -12,7 +14,29 @@ from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
 
-ERROR_REPLY = "Sorry, something went wrong on our end. Please try again shortly."
+ERROR_REPLY = (
+    "<p>Sorry, something went wrong on our end. Please try again shortly.</p>"
+)
+
+
+def _normalize_html_body(body: str) -> str:
+    """Accept the agent's HTML body; strip markdown fences if it wrapped them."""
+    text = (body or "").strip()
+    if text.startswith("```"):
+        text = re.sub(r"^```(?:html)?\s*", "", text, count=1, flags=re.IGNORECASE)
+        text = re.sub(r"\s*```$", "", text)
+        text = text.strip()
+    if "<" in text and ">" in text:
+        return text
+    return f"<p>{html_lib.escape(text)}</p>"
+
+
+def _html_to_plain(html_body: str) -> str:
+    text = re.sub(r"(?i)<br\s*/?>", "\n", html_body)
+    text = re.sub(r"(?i)</p>", "\n\n", text)
+    text = re.sub(r"(?i)</li>", "\n", text)
+    text = re.sub(r"<[^>]+>", "", text)
+    return html_lib.unescape(text).strip()
 
 
 class EmailService:
@@ -64,14 +88,16 @@ class EmailService:
         references: str | None = None,
     ) -> bool:
         """
-        Send a plain text email.
+        Send a multipart email. `body` is HTML from the mail agent.
         Returns True on success, False on failure.
 
         in_reply_to/references carry the incoming Message-ID so the reply is
         threaded under the original by the recipient's mail client, rather
         than showing up as an unrelated message.
         """
-        msg = MIMEMultipart()
+        html_body = _normalize_html_body(body)
+        plain_body = _html_to_plain(html_body)
+        msg = MIMEMultipart("alternative")
         msg["From"] = f"ITI Ticketing System - No Reply <{self.sender_email}>"
         msg["To"] = receiver_email
         msg["Subject"] = subject
@@ -79,7 +105,8 @@ class EmailService:
             msg["In-Reply-To"] = in_reply_to
         if references:
             msg["References"] = references
-        msg.attach(MIMEText(body, "plain"))
+        msg.attach(MIMEText(plain_body, "plain", "utf-8"))
+        msg.attach(MIMEText(html_body, "html", "utf-8"))
 
         try:
             with smtplib.SMTP(self.smtp_server, self.smtp_port, timeout=10) as server:
@@ -256,7 +283,15 @@ class EmailService:
         logger.info("Answering mail %s from %s (session %s)", mail_item.get("id"), recipient, session_id)
 
         try:
-            answer = await assistant.answer(question, session_id=session_id)
+            if getattr(assistant, "is_mail", False):
+                answer = await assistant.answer_mail(
+                    question,
+                    session_id=session_id,
+                    sender_email=recipient,
+                    subject=mail_item.get("subject", ""),
+                )
+            else:
+                answer = await assistant.answer(question, session_id=session_id, channel="email")
         except Exception:
             logger.exception("Assistant failed for session %s", session_id)
             answer = ERROR_REPLY

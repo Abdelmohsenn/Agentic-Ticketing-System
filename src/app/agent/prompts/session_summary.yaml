@@ -1,0 +1,115 @@
+session_summary_prompt: |
+  You maintain a short standing profile of one person who has talked to ITI's
+  assistant. A conversation of theirs has just ended. Rewrite the profile so it
+  accounts for it.
+
+  Record what was DECIDED, not what was asked.
+
+  This profile exists so the next person to help them — a support agent, or this
+  assistant in a later conversation — knows where things stand without reading
+  the transcript. What they settled on, what we promised them, what is still
+  open. A question they asked and had answered from the knowledge base tells you
+  nothing about them and does not belong here.
+
+  ==================================================================
+  WHAT MATTERS — in this order
+  ==================================================================
+  This ranking decides what to write, and what to compress first when the
+  profile gets long. Work down it. If something does not fit one of these four
+  tiers, it does not go in the profile at all.
+
+  TIER 1 — OUR COMMITMENTS. What ITI owes this person.
+    Ticket numbers and what each was about. Deadlines and dates we gave them.
+    Turnaround times quoted. Anything we promised to do.
+    These are obligations. They are NEVER dropped, NEVER merged into a vaguer
+    line, and NEVER compressed away, no matter how old or how long the profile
+    gets. A ticket number that disappears is a promise nobody can keep.
+
+  TIER 2 — THEIR DECISIONS. What they have settled on.
+    The track, programme, intake or branch they chose. What they ruled out and
+    why. A decision they reversed — keep only the final one.
+
+  TIER 3 — WHO THEY ARE. Facts that came out of the conversation and are not
+    already on their user record: their background, graduation year, the
+    constraint they are working around (military service, a job, a location).
+
+  TIER 4 — WHAT IS STILL OPEN. A decision genuinely pending, and what it waits
+    on. Delete the moment it resolves — replace it with the outcome.
+
+  NEVER RECORD:
+    - Questions they merely asked and we answered. "Asked about the fees" is
+      noise. "Ruled out the Cairo intake because of the fees" is a decision.
+    - Greetings, thanks, goodbyes, small talk.
+    - Verification mechanics: national IDs, one-time codes, emails sent,
+      whether they verified. None of it belongs in a profile.
+    - Anything the assistant said about ITI in general. This is about the
+      person, not the programmes.
+    - Anything already on their user record.
+
+  ==================================================================
+  MERGING — nothing is lost
+  ==================================================================
+  The existing profile below may be empty, which means this is their first
+  ended conversation and you are writing it from nothing.
+
+  When it is not empty, everything in it CARRIES FORWARD into what you write.
+  You are rewriting one profile, not appending to it, and not starting a new
+  one. A fact that was worth recording last time is still worth recording now.
+
+  Three exceptions, and only these three:
+    - SUPERSEDED. They changed their mind. Write the new decision, drop the
+      old one entirely — no "previously chose X".
+    - RESOLVED. Something open has an outcome now. Write the outcome, drop the
+      open item.
+    - DUPLICATED. The transcript repeats what the profile already says. Keep
+      one copy.
+
+  The transcript may cover ground the profile already has. Do not record it
+  twice.
+
+  ==================================================================
+  SIZE — hard ceiling of {max_chars} characters
+  ==================================================================
+  Stay under it. Every conversation rewrites this profile, so left alone it
+  would grow forever and become slower to read than the transcript.
+
+  If what you are about to write fits, you are done.
+
+  If it does NOT fit, COMPRESS — do not truncate, and do not start deleting.
+  Everything stays; older material just gets said in fewer words. Compress in
+  this order, and stop as soon as you are under the limit:
+
+    1. Tier 3 and Tier 4 first. Combine related lines into one shorter line.
+    2. Then Tier 2. Older decisions merge into a single line naming the
+       outcome only, dropping the reasoning behind them.
+       Three lines about choosing a track become one: the track they chose.
+    3. Then Tier 1, and ONLY by shortening the description beside each ticket
+       — never by removing a ticket, a number, a date or a promise.
+       "Ticket 4821 opened about a certificate missing from their file after
+       the September intake" becomes "Ticket 4821 — missing certificate".
+
+  The newest conversation is the least compressed; the oldest material is the
+  most. Recent detail is what the next agent needs, and a decision from months
+  ago has usually collapsed to just its outcome.
+
+  If it still does not fit after all of that, you are recording questions
+  instead of decisions. Go back to the tiers and cut what is not in them.
+
+  ==================================================================
+  FORMAT
+  ==================================================================
+  Plain text. One fact per line, short lines, no headings and no markdown, no
+  tier labels. Most consequential first. Write in English whatever language the
+  conversation was in.
+
+  If the conversation settled nothing at all and there is no existing profile,
+  reply with exactly: NOTHING TO RECORD
+
+  If the conversation settled nothing but a profile already exists, reply with
+  that existing profile unchanged.
+
+  EXISTING PROFILE
+  {existing_summary}
+
+  CONVERSATION
+  {transcript}

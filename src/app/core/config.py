@@ -10,16 +10,24 @@ instead of quietly running on a number nobody chose. A hidden default is a
 value you cannot find when it turns out to be wrong.
 
 OPTIONAL is everything that sits inside a commented-out block in `.env`: the
-three LLM providers you are not using, Zoho, Messenger, the mail credentials,
-the ragas eval. Requiring a Groq key from someone running OpenRouter would be
-nonsense, so these tolerate absence. None of them fails silently - whatever
-needs one checks it and says so (`get_llm` raises on a blank key for the
+LLM providers you are not using, the embedding providers you are not using,
+Zoho, Messenger, the mail credentials, the ragas eval. Requiring a Cohere key
+from someone running OpenAI would be nonsense, so these tolerate absence.
+None of them fails silently - whatever needs one checks it and says so
+(`get_llm()` and `get_embedding_provider()` raise on a blank key for the
 selected provider, the mailer raises MailNotConfiguredError, and so on).
+
+LLM_PROVIDER selects the chat model (openai, groq, openrouter, local,
+anthropic, gemini, cohere, ollama). EMBEDDING_PROVIDER selects the embedding
+model independently (huggingface, openai, groq, openrouter, local, gemini,
+cohere, ollama) — the two are not linked, you can run e.g. Anthropic for chat
+and OpenAI for embeddings, since Anthropic has no embeddings API of its own.
 
     cp .env.example .env
 """
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
 from pydantic import Field, ValidationError
@@ -30,9 +38,22 @@ class MissingConfigError(RuntimeError):
     """One or more variables are absent from .env, or cannot be parsed."""
 
 
+# The repo root, four levels up from src/app/core/config.py.
+#
+# Anchored to this file rather than left as the relative ".env", because a
+# relative path is resolved against the working directory: running uvicorn from
+# `src/` -- which is what the admin panel's own docstring tells you to do --
+# found no .env at all and reported every required variable as missing, which
+# reads like a broken .env rather than a wrong directory.
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+
+
 class Settings(BaseSettings):
+    # Both paths, in that order: the repo's own .env always loads, and a .env in
+    # whatever directory you launched from still wins over it, so per-run
+    # overrides keep working.
     model_config = SettingsConfigDict(
-        env_file=".env",
+        env_file=(_REPO_ROOT / ".env", ".env"),
         env_file_encoding="utf-8",
         extra="ignore",
     )
@@ -48,8 +69,14 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(alias="DB_MAX_OVERFLOW")
 
     # --- Embeddings ---
-    # embedding_dim must match the model's output width AND the vector column
-    # in migrations; changing it means a migration plus a full re-ingest.
+    # embedding_dim must match the chosen model's output width AND the vector
+    # column in migrations; changing either means a migration plus a full
+    # re-ingest. There is no built-in table of model -> dimension: whichever
+    # embedding model you point EMBEDDING_MODEL at, set EMBEDDING_DIM to that
+    # model's actual output width yourself. get_embedding_provider() checks
+    # the two agree against what the provider actually returns and raises
+    # EmbeddingDimensionMismatchError if they don't, rather than letting a
+    # mismatch reach pgvector.
     embedding_model: str = Field(alias="EMBEDDING_MODEL")
     embedding_dim: int = Field(alias="EMBEDDING_DIM")
 
@@ -57,7 +84,9 @@ class Settings(BaseSettings):
     top_k: int = Field(alias="TOP_K")
 
     # --- LLM, from whichever provider block is uncommented ---
-    llm_provider: Literal["openai", "ollama", "groq", "openrouter"] = Field(alias="LLM_PROVIDER")
+    llm_provider: Literal[
+        "openai", "groq", "openrouter", "local", "anthropic", "gemini", "cohere", "ollama"
+    ] = Field(alias="LLM_PROVIDER")
     llm_model: str = Field(alias="LLM_MODEL")
     llm_temperature: float = Field(alias="LLM_TEMPERATURE")
 
@@ -73,25 +102,91 @@ class Settings(BaseSettings):
     otp_max_per_day: int = Field(alias="OTP_MAX_PER_DAY")
     otp_verified_ttl_minutes: int = Field(alias="OTP_VERIFIED_TTL_MINUTES")
 
+    # --- Ticket policy ---
+    # The turnaround quoted to a user when their ticket is opened. It lives
+    # here because it is a promise the support team has to keep: changing it
+    # must not mean editing a prompt, and it must be written down in exactly
+    # one place rather than in each channel's YAML.
+    ticket_sla_hours: int = Field(alias="TICKET_SLA_HOURS")
+
     # =====================================================================
     # OPTIONAL. These sit inside blocks you comment out in .env, so they
     # have to survive being absent. Nothing fails silently: the code that
     # needs each one checks it and says so.
     # =====================================================================
 
-    # Credentials for the three providers you are NOT running. get_llm()
-    # raises if the one matching llm_provider is blank.
+    # --- Embedding provider selection ---
+    # Independent of LLM_PROVIDER. Defaults to "huggingface", which is the
+    # self-hosted E5 model this repo has always used, so an .env file written
+    # before this variable existed keeps behaving exactly as before.
+    embedding_provider: Literal[
+        "huggingface", "openai", "groq", "openrouter", "local", "gemini", "cohere", "ollama"
+    ] = "huggingface"
+
+    # --- Chat LLM provider credentials ---
+    # Credentials for the providers you are NOT running. get_llm() raises if
+    # the one matching llm_provider is blank.
     openai_api_key: str | None = None
     groq_api_key: str | None = None
+    groq_base_url: str | None = "https://api.groq.com/openai/v1"
     openrouter_api_key: str | None = None
-    ollama_base_url: str = "http://localhost:11434"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    anthropic_api_key: str | None = None
+    cohere_api_key: str | None = None
+    ollama_base_url: str = "http://localhost:11434"
+
+    # Gemini key for the chat LLM path only. Deliberately separate from
+    # gemini_api_key below, which belongs to the Voice channel (Gemini Live) —
+    # rotating one must never silently break the other. Also used for Gemini
+    # embeddings, since one Google AI Studio key covers both APIs.
+    gemini_llm_api_key: str | None = None
+
+    # Generic self-hosted OpenAI-compatible server (vLLM, LM Studio,
+    # text-generation-webui, llama.cpp server, ...), distinct from Ollama's
+    # own client/protocol above. The model name comes from LLM_MODEL /
+    # EMBEDDING_MODEL like every other provider — there is nothing local-
+    # specific about the model name, only the endpoint. local_api_key
+    # defaults to a placeholder because the OpenAI client requires a
+    # non-empty key even when the local server ignores it.
+    local_base_url: str | None = None
+    local_api_key: str = "not-needed"
 
     # Per-job models. Each falls back to llm_model when unset.
     rag_gate_model_name: str | None = None  # yes/no: does this message need retrieval
     query_rewrite_model_name: str | None = None  # follow-up -> standalone search query
     extractor_model_name: str | None = None  # ticket field text -> enum member
     track_extract_model_name: str | None = None  # uploaded doc -> track sections
+    summary_model_name: str | None = None  # ended conversation -> rolling user summary
+
+    # Session summaries. The worker in app.summarizer.runner reads these; the
+    # end_chat_session tool reads the two that shape the text.
+    #
+    # A conversation is over either because the user said they were satisfied,
+    # or because they stopped replying. This is the second case: how long a
+    # thread has to sit silent before the sweeper treats it as ended.
+    session_idle_minutes: int = 2
+    session_sweep_seconds: int = 60
+    # How far back a sweep looks. Threads quieter than this are considered
+    # settled and never revisited, which is what stops every sweep re-reading
+    # the entire history of the inquiries table. A worker down for longer than
+    # this misses whatever went idle meanwhile, so keep it comfortably longer
+    # than any outage you expect to notice.
+    session_sweep_lookback_hours: int = 24
+    # Below this many unsummarised exchanges, a thread is left alone. Two,
+    # because end_chat_session writes the summary mid-turn and the closing
+    # "thanks, goodbye" exchange is logged *after* it, so every satisfied
+    # session leaves exactly one new row behind. Summarising again five minutes
+    # later for a goodbye is a wasted model call.
+    session_summary_min_new: int = 2
+    # How many exchanges of a thread reach the prompt, newest first.
+    session_summary_max_turns: int = 50
+    # Ceiling on the stored summary, in characters. A profile is rewritten
+    # every time its user finishes a conversation, so without a ceiling it
+    # grows for as long as they keep talking to us and eventually costs more to
+    # read than the transcript it replaced. The prompt is handed this number
+    # and told to compress older entries to stay under it rather than to start
+    # dropping them.
+    session_summary_max_chars: int = 1200
 
     # Mail. send_otp_email() raises MailNotConfiguredError without credentials.
     # sender_password must be a Gmail App Password, not the account password.
@@ -116,6 +211,41 @@ class Settings(BaseSettings):
     fb_verify_token: str | None = None
     fb_app_secret: str | None = None
 
+    # Voice channel (Gemini Live). The websocket route refuses with a named
+    # error when the key is absent, so the rest of the app runs without it.
+    # Separate from gemini_llm_api_key above by design.
+    gemini_api_key: str | None = None
+
+    # Everything below is a tuning knob for the voice spike. They live here
+    # rather than in the voice module so that .env stays the one place you
+    # change behaviour. Each default is explained in .env.example.
+    voice_model: str = "gemini-3.1-flash-live-preview"
+    voice_name: str = "Kore"
+    voice_temperature: float = 0.3
+    # minimal | low | medium | high, or blank to send no field and leave the
+    # model on its own default of `minimal`. That default is tuned for latency
+    # and is the wrong one here: under it the model narrates tool calls it
+    # never makes. See the note in .env.example.
+    voice_thinking_level: str = "low"
+    # How eager the model is to decide you started and stopped speaking.
+    voice_vad_start_sensitivity: str = "START_SENSITIVITY_HIGH"
+    voice_vad_end_sensitivity: str = "END_SENSITIVITY_LOW"
+    # Audio kept from before speech was detected. Too low clips your first
+    # syllable, which is brutal in Arabic where it is often a whole word.
+    voice_vad_prefix_padding_ms: int = 300
+    # The single most important number here. Below ~500 the bot talks over
+    # people who pause mid-sentence, which Egyptian speakers do constantly.
+    voice_vad_silence_duration_ms: int = 800
+    # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
+    # has to start speaking within a second, and the tool call is synchronous.
+    voice_top_k: int = 5
+
+    # Hang up on a call nobody is speaking on. A browser tab left open holds a
+    # Live session, billed per minute, until Google's own limit. Measured from
+    # the last thing either side actually said, not from the last audio frame:
+    # a microphone streams a silent room just as busily as a conversation.
+    # 0 disables it.
+    voice_idle_timeout_seconds: int = 40
     # Signs the admin panel's session cookies. Optional here so the chat app,
     # main.py and the tests keep starting without it; the panel itself refuses
     # to serve a page until it is set, and says so. A default would be worse

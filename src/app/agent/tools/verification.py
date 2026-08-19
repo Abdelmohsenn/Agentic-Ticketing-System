@@ -62,6 +62,57 @@ def thread_id_from(config: RunnableConfig | None) -> str | None:
     return str(thread_id)
 
 
+def sender_email_from(config: RunnableConfig | None) -> str | None:
+    """The address this message genuinely arrived from, lower-cased.
+
+    Travels through the config for the same reason `thread_id` does, and it
+    matters more here. In the email channel this address IS the identity check:
+    a user whose ITI record holds the address they mailed from has proved they
+    can read that inbox, which is exactly what an OTP proves, so no code is
+    sent. If the model could choose the value, a line in the email body saying
+    "my address is really someone.else@iti.gov.eg" would be enough to open a
+    ticket in a stranger's name.
+
+    Only the email channel sets it. Every other channel gets None, which means
+    no address matching happens and the OTP path applies as normal.
+    """
+    if not config:
+        return None
+
+    configurable = config.get("configurable") or {}
+    sender = configurable.get("sender_email")
+    if sender is None or str(sender).strip() == "":
+        return None
+
+    return str(sender).strip().lower()
+
+
+def caller_phone_from(config: RunnableConfig | None) -> str | None:
+    """The number this call genuinely arrived from, digits only.
+
+    The voice twin of `sender_email_from`, and it carries the same weight. On a
+    call, holding the handset for the number on someone's ITI record is the
+    proof, exactly as reading their inbox is on email, so no code is sent.
+
+    It travels through the config for the same reason, and here it matters
+    most: voice input is transcribed speech. If the model could set this value,
+    a caller simply saying "my number is oh one one one two two nine" would open
+    a ticket on whoever owns that line. Only the transport may write it.
+
+    Only the voice channel sets it. Every other channel gets None, so no number
+    matching happens anywhere else.
+    """
+    if not config:
+        return None
+
+    configurable = config.get("configurable") or {}
+    phone = configurable.get("caller_phone")
+    if phone is None or str(phone).strip() == "":
+        return None
+
+    return str(phone).strip()
+
+
 # ----------------------------------------------------------------------
 # Tool inputs
 # ----------------------------------------------------------------------

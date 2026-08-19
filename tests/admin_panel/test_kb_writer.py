@@ -12,7 +12,6 @@ replacement shows up here rather than in production.
 
 from __future__ import annotations
 
-import json
 import shutil
 from pathlib import Path
 
@@ -179,11 +178,26 @@ def test_a_write_that_would_lose_a_track_is_refused(
     kb_copy: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The count gate is the backstop against a bug in this module rather than
-    in the model output."""
-    monkeypatch.setattr(kb, "EXPECTED_TRACKS", 33)
-    original = kb_copy.read_text(encoding="utf-8")
+    in the model output.
 
-    with pytest.raises(kb.KbError, match="expected 33"):
+    The count comes from the file the write started from, so this simulates
+    what it exists to catch: something dropping a track between load and write.
+    """
+    original = kb_copy.read_text(encoding="utf-8")
+    real_count = kb._count_tracks
+    calls = {"n": 0}
+
+    def count_then_lose_one(data):
+        # The first call is the "before" reading. Every call after it is the
+        # gate checking the result, and reporting one fewer there is exactly
+        # what a bug that dropped a track mid-write would look like.
+        calls["n"] += 1
+        total = real_count(data)
+        return total if calls["n"] == 1 else total - 1
+
+    monkeypatch.setattr(kb, "_count_tracks", count_then_lose_one)
+
+    with pytest.raises(kb.KbError, match="expected 32"):
         kb.replace_track(TARGET_ID, NEW_SECTIONS, kb_copy)
 
     assert kb_copy.read_text(encoding="utf-8") == original
@@ -206,3 +220,104 @@ def test_list_tracks_reports_every_track_with_its_folder(kb_copy: Path) -> None:
     shared = [r for r in rows if r["track"] == "Architecture Design and Visualization"]
     assert len(shared) == 2
     assert {r["category"] for r in shared} == {"Information Systems", "Content Developments"}
+
+
+# --- Adding and deleting ----------------------------------------------------
+
+
+def test_added_track_starts_empty_with_the_next_id(kb_copy: Path) -> None:
+    """A new track is a shell: a name, a scope and an id, and no sections until
+    a document is uploaded for it."""
+    summary = kb.add_track("Information Systems", "Quantum Computing", path=kb_copy)
+
+    assert summary["track_id"] == 33
+    _, name, track = kb.find_track(kb.load_kb(kb_copy), 33)
+    assert name == "Quantum Computing"
+    assert set(track) == {kb.ID_KEY}
+
+
+def test_add_accepts_a_scope_that_does_not_exist_yet(kb_copy: Path) -> None:
+    kb.add_track("Brand New Scope", "First Track", path=kb_copy)
+
+    rows = kb.list_tracks(kb_copy)
+    assert [r["track"] for r in rows if r["category"] == "Brand New Scope"] == ["First Track"]
+
+
+@pytest.mark.parametrize(
+    "folder,name,match",
+    [
+        ("Information Systems", "Data Science", "already has a track"),
+        ("Information Systems", "   ", "name cannot be empty"),
+        ("   ", "Valid Name", "needs a scope"),
+    ],
+)
+def test_bad_adds_are_refused(kb_copy: Path, folder: str, name: str, match: str) -> None:
+    original = kb_copy.read_text(encoding="utf-8")
+
+    with pytest.raises(kb.KbError, match=match):
+        kb.add_track(folder, name, path=kb_copy)
+
+    assert kb_copy.read_text(encoding="utf-8") == original
+
+
+def test_an_id_is_never_handed_out_twice(kb_copy: Path) -> None:
+    """The gap a delete leaves must not be filled. A reused id would attach a
+    stale track_NN.pdf, and any chunk still tagged with it, to a different
+    track entirely."""
+    first = kb.add_track("Information Systems", "One", path=kb_copy)["track_id"]
+    kb.delete_track(first, kb_copy)
+    second = kb.add_track("Information Systems", "Two", path=kb_copy)["track_id"]
+
+    assert second > first
+
+
+def test_delete_removes_only_that_track(kb_copy: Path) -> None:
+    before = kb.load_kb(kb_copy)
+
+    summary = kb.delete_track(TARGET_ID, kb_copy)
+
+    after = kb.load_kb(kb_copy)
+    assert summary["track"] == "Cyber Security"
+    with pytest.raises(kb.TrackNotFoundError):
+        kb.find_track(after, TARGET_ID)
+
+    for track_id in range(1, kb.EXPECTED_TRACKS + 1):
+        if track_id != TARGET_ID:
+            assert kb.find_track(after, track_id) == kb.find_track(before, track_id)
+
+
+def test_delete_leaves_a_gap_rather_than_renumbering(kb_copy: Path) -> None:
+    """Renumbering would shift every later track down by one, and the uploaded
+    documents are named after the id -- track_19.pdf would silently start
+    describing what used to be track 20."""
+    kb.delete_track(TARGET_ID, kb_copy)
+
+    ids = [r["track_id"] for r in kb.list_tracks(kb_copy)]
+    assert TARGET_ID not in ids
+    assert ids == [i for i in range(1, kb.EXPECTED_TRACKS + 1) if i != TARGET_ID]
+
+
+def test_deleting_an_unknown_track_writes_nothing(kb_copy: Path) -> None:
+    original = kb_copy.read_text(encoding="utf-8")
+
+    with pytest.raises(kb.TrackNotFoundError):
+        kb.delete_track(999, kb_copy)
+
+    assert kb_copy.read_text(encoding="utf-8") == original
+
+
+def test_a_deleted_track_is_still_in_its_backup(kb_copy: Path) -> None:
+    summary = kb.delete_track(TARGET_ID, kb_copy)
+
+    _, name, _ = kb.find_track(kb.load_kb(Path(summary["backup"])), TARGET_ID)
+    assert name == "Cyber Security"
+
+
+def test_renaming_an_empty_track_is_allowed(kb_copy: Path) -> None:
+    """Only a replacement has to carry a Track Overview. A track added from the
+    panel has none until a document is uploaded, and must still be renameable."""
+    new_id = kb.add_track("Information Systems", "Empty One", path=kb_copy)["track_id"]
+
+    kb.rename_track(new_id, "Renamed Empty One", kb_copy)
+
+    assert kb.find_track(kb.load_kb(kb_copy), new_id)[1] == "Renamed Empty One"

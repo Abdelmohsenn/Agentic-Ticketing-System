@@ -9,9 +9,8 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from app.core.config import get_settings
-from app.models import OtpCodeTable, UserTable
+from app.models import InquiryTable, OtpCodeTable, UserSummaryTable, UserTable
 from app.rag.models import Document, DocumentChunk
-from app.schemas import Ticket
 
 EMBEDDING_DIM = get_settings().embedding_dim
 
@@ -67,28 +66,46 @@ def make_otp_code(
     )
 
 
-def make_ticket(
-    ticket_id: str = "ZOHO-1001",
+def make_inquiry(
+    *,
+    thread_id: str = "web-thread-1",
+    question: str = "When do applications open?",
+    answer: str = "Applications open in September.",
+    channel: str | None = "web",
+    is_inquiry: bool | None = True,
+    chunks_found: int | None = 3,
+    escalated: bool = False,
+    tools_used: list[str] | None = None,
+    asked_at: datetime | None = None,
+) -> InquiryTable:
+    """One audit row.
+
+    `asked_at` is settable and every ordering test must set it. The column
+    defaults to `now()`, and in Postgres that is the time the *transaction*
+    started -- so rows written inside one test share a timestamp to the
+    microsecond and come back in arbitrary order.
+    """
+    row = InquiryTable(
+        thread_id=thread_id,
+        question=question,
+        answer=answer,
+        channel=channel,
+        is_inquiry=is_inquiry,
+        chunks_found=chunks_found,
+        escalated=escalated,
+        tools_used=tools_used,
+    )
+    if asked_at is not None:
+        row.asked_at = asked_at
+    return row
+
+
+def make_user_summary(
     national_id: str = NATIONAL_ID,
     *,
-    status: str = "open",
-    category: str = "application",
-    subject: str = "Cannot upload transcript",
-    content: str = "The upload button does nothing.",
-    source: str = "web",
-    program_name: str | None = "Undergraduate 2026",
-) -> Ticket:
-    """A ticket shaped as it would arrive from Zoho Desk."""
-    return Ticket(
-        ticket_id=ticket_id,
-        user_national_id=national_id,
-        category=category,
-        subject=subject,
-        content=content,
-        status=status,
-        source=source,
-        program_name=program_name,
-    )
+    summary: str = "Asked twice about the 9-month track and once about fees.",
+) -> UserSummaryTable:
+    return UserSummaryTable(user_national_id=national_id, summary=summary)
 
 
 # ---------------------------------------------------------------------------

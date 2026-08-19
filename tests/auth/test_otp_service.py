@@ -193,12 +193,12 @@ async def test_the_reply_hides_most_of_the_address(session, user: UserTable, otp
     assert EMAIL not in result.message
     masked = result.masked_email
     assert masked is not None
-    # Enough to recognise your own inbox: first letter and the domain.
+    # Enough to recognise your own inbox: first letter, last two, and the domain.
     assert masked.startswith("n")
-    assert masked.endswith("@example.com")
+    assert masked.endswith("an@example.com")
     # Not enough to reconstruct it.
     assert "hassan" not in masked
-    assert masked.count("*") == len("nour.hassan") - 1
+    assert masked.count("*") == len("nour.hassan") - 3
 
 
 async def test_a_failed_send_leaves_no_live_code(

@@ -6,7 +6,7 @@ from app.agent.prompts.query_rewrite_prompt_loader import QUERY_REWRITE_PROMPT
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
-MAX_HISTORY_TURNS = 4
+MAX_HISTORY_TURNS = 8
 
 
 def _format_history(history: list[tuple[str, str]]) -> str:

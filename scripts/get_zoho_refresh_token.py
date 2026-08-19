@@ -25,6 +25,7 @@ itself gets revoked.
 """
 
 import sys
+
 import requests
 
 
@@ -68,11 +69,11 @@ def main():
         sys.exit(1)
 
     print("\n=== SUCCESS ===")
-    print(f"\naccess_token (short-lived, ~1hr — discard, auth.py handles refresh going forward):")
+    print("\naccess_token (short-lived, ~1hr — discard, auth.py handles refresh going forward):")
     print(f"  {data['access_token']}")
-    print(f"\nrefresh_token (LONG-LIVED — copy this into your .env):")
+    print("\nrefresh_token (LONG-LIVED — copy this into your .env):")
     print(f"  ZOHO_REFRESH_TOKEN={data['refresh_token']}")
-    print(f"\nAlso add these to .env if not already set:")
+    print("\nAlso add these to .env if not already set:")
     print(f"  ZOHO_CLIENT_ID={client_id}")
     print(f"  ZOHO_CLIENT_SECRET={client_secret}")
     print(f"  ZOHO_DC={dc}")

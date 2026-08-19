@@ -13,6 +13,7 @@ import logging
 
 from fastapi import APIRouter, BackgroundTasks, File, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
 
 from app.admin_panel import kb_writer, track_documents
 from app.admin_panel.jobs import registry
@@ -229,6 +230,145 @@ async def _process_upload(track_id: int, editor: str) -> None:
         sections_changed=changed,
     )
     logger.info("Track %s replaced by %s; backup %s", track_id, editor, summary["backup"])
+
+
+class UpdateTrackName(BaseModel):
+    name: str = Field(min_length=1, description="The track's new name.")
+
+class DeleteTrack(BaseModel):
+    name: str = Field(min_length=1, description="The track's new name.")
+
+
+class AddTrack(BaseModel):
+    name: str = Field(min_length=1, description="The new track's name.")
+    category: str = Field(min_length=1, description="The scope it belongs under.")
+
+
+@router.patch("/{track_id}/update_track_name")
+def update_track_name(track_id: int, payload: UpdateTrackName, request: Request) -> dict:
+    """Rename a track.
+
+    Only the knowledge base is rewritten. chunk_metadata["track"] still holds
+    the old name on every chunk of that track, and detect_track_filter scopes
+    retrieval by matching a question against those stored values -- so until a
+    re-ingest, a question naming the new track will not scope to it, and one
+    naming the old still will. The response says as much.
+    """
+    _require_known_track(track_id)
+
+    try:
+        summary = kb_writer.rename_track(track_id, payload.name)
+    except kb_writer.TrackNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except kb_writer.KbError as exc:
+        # A name already used in that scope, or an invariant refusing the
+        # write. The caller's to fix, not a server fault.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    if not summary["changed"]:
+        return {"status": "unchanged", **summary}
+
+    logger.info(
+        "Track %s renamed by %s: %r -> %r",
+        track_id,
+        _admin_email(request),
+        summary["old_name"],
+        summary["new_name"],
+    )
+
+    return {
+        "status": "renamed",
+        **summary,
+        "applies": (
+            "Kindly know that the assistant keeps using the old name until the "
+            "knowledge base is re-ingested."
+        ),
+    }
+
+
+@router.delete("/{track_id}/delete_track")
+def delete_track(track_id: int, request: Request) -> dict:
+    """Remove a track from the knowledge base.
+
+    No request body: DELETE says everything, and requiring one would make the
+    call fail for any client that follows the convention of sending none.
+
+    The tracks that remain keep their Track_IDs, so this leaves a gap in the
+    numbering rather than shifting everything down. Uploaded documents are
+    named after the ID, so a shift would leave track_19.pdf describing what
+    used to be track 20.
+    """
+    _require_known_track(track_id)
+
+    try:
+        summary = kb_writer.delete_track(track_id)
+    except kb_writer.TrackNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except kb_writer.KbError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # The uploaded brochure describes a track that no longer exists, and the ID
+    # it is named after is now free for nothing. Leaving it would show the next
+    # reader a document for a deleted track.
+    removed_document = track_documents.remove(track_id)
+
+    logger.info(
+        "Track %s (%s / %s) deleted by %s; backup %s",
+        track_id,
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+        summary["backup"],
+    )
+
+    return {
+        "status": "deleted",
+        **summary,
+        "document_removed": removed_document,
+        "applies": (
+            "Kindly know that the assistant keeps answering about this track "
+            "until the knowledge base is re-ingested."
+        ),
+    }
+
+
+@router.post("/add_track", status_code=201)
+def add_track(payload: AddTrack, request: Request) -> dict:
+    """Add a track to the knowledge base.
+
+    The new track starts empty -- it has a name, a scope and an id, and no
+    sections until a document is uploaded for it. Its id is allocated by
+    kb_writer rather than sent by the caller, so two adds cannot claim the
+    same number.
+
+    201, because this creates something. The response carries the new
+    track_id, which is what the caller needs to upload a document for it.
+    """
+    try:
+        summary = kb_writer.add_track(payload.category, payload.name)
+    except kb_writer.KbError as exc:
+        # A name already used in that scope, an empty field, or an invariant
+        # refusing the write -- all the caller's to fix.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    logger.info(
+        "Track %s (%s / %s) added by %s",
+        summary["track_id"],
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+    )
+
+    return {
+        "status": "added",
+        **summary,
+        "applies": (
+            "Kindly know that the assistant knows nothing about this track "
+            "until a document is uploaded for it and the knowledge base is "
+            "re-ingested."
+        ),
+    }
+
 
 # Restoring the newest whole-file backup would be wrong once more than one track
 # has been uploaded: after uploading tracks 1 to 5, the newest backup is the one

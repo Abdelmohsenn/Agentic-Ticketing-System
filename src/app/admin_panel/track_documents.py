@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import json
 import logging
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
 
 logger = logging.getLogger(__name__)
@@ -80,5 +80,24 @@ def describe(track_id: int) -> dict | None:
     }
 
 
+def remove(track_id: int) -> bool:
+    """Delete a track's stored PDF and its sidecar. True if anything was there.
+
+    Called when the track itself is deleted. A missing file is not an error:
+    most tracks never had a document uploaded, and deleting one of those should
+    still succeed.
+    """
+    removed = False
+    for path in (pdf_path(track_id), sidecar_path(track_id)):
+        try:
+            path.unlink()
+            removed = True
+        except FileNotFoundError:
+            pass
+        except OSError:
+            logger.warning("Could not remove %s", path)
+    return removed
+
+
 def utc_now() -> str:
-    return datetime.now(timezone.utc).isoformat(timespec="seconds")
+    return datetime.now(UTC).isoformat(timespec="seconds")

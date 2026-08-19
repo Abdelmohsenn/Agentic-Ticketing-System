@@ -9,13 +9,13 @@ not reach into auth.py or adapter.py directly — this is the module's public
 surface.
 """
 
-from .adapter import (
+from app.ticketing.zoho.adapter import (
     TicketRequest,
     ZohoAdapterError,
     ZohoDeskAdapter,
     get_zoho_desk_adapter,
 )
-from .auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
+from app.ticketing.zoho.auth import ZohoAuthError, ZohoAuthManager, get_zoho_auth
 
 __all__ = [
     "TicketRequest",

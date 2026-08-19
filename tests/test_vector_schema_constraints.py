@@ -185,17 +185,17 @@ async def test_deleting_a_chunk_leaves_the_document_intact(
 
 
 async def test_knowledge_base_is_independent_of_ticketing(
-    session: AsyncSession, document: Document, user, ticket
+    session: AsyncSession, document: Document, user
 ) -> None:
     """The two halves share a database but nothing else — deleting a user must
-    not touch the knowledge base."""
+    not touch the knowledge base. Tickets live in Zoho, not in this database,
+    so there is no local ticket row to assert against."""
     session.add(make_chunk(document.id))
     await session.flush()
     session.expunge_all()
 
     await session.execute(text("DELETE FROM users"))
 
-    assert await _count(session, "tickets") == 0
     assert await _count(session, "documents") == 1
     assert await _count(session, "document_chunks") == 1
 

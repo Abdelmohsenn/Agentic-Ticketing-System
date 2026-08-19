@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models import UserTable
+from app.models import UserSummaryTable, UserTable
 from app.repositories import users
 from app.repositories.errors import DuplicateUserError, UserNotFoundError
 from tests.helpers import MISSING_NATIONAL_ID, NATIONAL_ID, OTHER_NATIONAL_ID
@@ -167,14 +167,17 @@ async def test_delete_user_returns_false_when_absent(session: AsyncSession) -> N
     assert await users.delete_user(session, MISSING_NATIONAL_ID) is False
 
 
-async def test_delete_user_removes_dependent_rows(
-    session: AsyncSession, user: UserTable, chat, ticket, summary
-) -> None:
-    """Deleting through the repository clears tickets, chats, messages and
-    summaries. The DB-level guarantee is covered separately in
+async def test_delete_user_removes_dependent_rows(session: AsyncSession, user: UserTable) -> None:
+    """Deleting through the repository clears the rolling summary by cascade.
+    Tickets live in Zoho now, not in this database, so there is nothing local
+    to clean up for them. OTP cascade is covered separately in
     tests/test_schema_constraints.py."""
+    session.add(UserSummaryTable(user_national_id=user.user_national_id, summary="..."))
+    await session.flush()
+
     await users.delete_user(session, user.user_national_id)
 
-    for table in ("tickets", "chats", "messages", "chat_summaries"):
-        remaining = (await session.execute(text(f"SELECT count(*) FROM {table}"))).scalar_one()
-        assert remaining == 0, f"{table} still has rows after the user was deleted"
+    remaining = (
+        await session.execute(text("SELECT count(*) FROM user_summaries"))
+    ).scalar_one()
+    assert remaining == 0, "user_summaries still has rows after the user was deleted"

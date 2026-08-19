@@ -722,6 +722,90 @@ summary:focus-visible {
 .track-doc[data-tone="error"] { color: var(--danger); }
 .track-doc[data-tone="busy"]  { color: var(--warn); }
 
+/* Sits under the track list, separated by a rule so it reads as an action on
+   the scope rather than another track in it. */
+.track-add {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-top: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.track-add-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 10px;
+  font: inherit;
+  color: var(--heading);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+}
+
+.track-add-name::placeholder { color: var(--muted); }
+
+.track-add-name:focus {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+  border-color: transparent;
+}
+
+.track-add-name:disabled { opacity: 0.6; }
+
+/* Quiet until the row is hovered or the button is focused: 32 pencils all at
+   once reads as clutter, and the name is what the eye is looking for. Focus is
+   handled separately so keyboard users still see where they are. */
+.track-edit {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.12s ease, color 0.12s ease;
+}
+
+.track:hover .track-edit,
+.track-edit:focus-visible {
+  opacity: 1;
+}
+
+.track-edit:hover { color: var(--crimson); }
+
+/* Red on hover, so the destructive one does not look like the pencil beside
+   it right up until the moment it is clicked. */
+.track-delete:hover { color: var(--danger); }
+
+.track-edit:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.track-edit:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+}
+
+.track-rename {
+  min-width: 0;
+  flex: 1 1 260px;
+  padding: 2px 6px;
+  font: inherit;
+  color: var(--heading);
+  background: var(--surface);
+  border: 1px solid var(--crimson-bright);
+  border-radius: 4px;
+}
+
+.track-rename:focus { outline: none; }
+
 .track-import {
   margin-left: auto;
   flex: none;
@@ -746,6 +830,415 @@ summary:focus-visible {
 .track-import.is-disabled {
   opacity: 0.6;
   cursor: default;
+}
+
+/* --- Analytics ---------------------------------------------------------- *
+ *
+ * The one wide page. The editors are forms and read better in a narrow column,
+ * but a table of exchanges and a 30-day chart do not, so this page opts into a
+ * wider measure rather than the other two giving theirs up.
+ */
+
+.page-wide { max-width: 1160px; }
+.topbar-inner-wide { max-width: 1160px; }
+
+/* --- Filters -------------------------------------------------------------- */
+
+.filter-label {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.filter-select,
+.msg-search {
+  font: inherit;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  padding: 6px 10px;
+}
+
+.filter-select:focus-visible,
+.msg-search:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 1px;
+}
+
+/* --- Stat tiles ----------------------------------------------------------- */
+
+.stat-row {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 12px;
+}
+
+.stat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 18px 20px;
+}
+
+.stat-label {
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+/* Proportional figures, not tabular: these are large standalone numbers, and
+   equal-width digits make something like 121 look gappy at this size. The
+   table below is where tabular-nums belongs. */
+.stat-value {
+  font-size: 34px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  color: var(--heading);
+}
+
+.stat-note {
+  font-size: 13px;
+  color: var(--muted);
+}
+
+/* Attached to the label, not the footnote, so the caveat travels with the
+   number wherever someone screenshots it. */
+.stat-tag {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  cursor: help;
+}
+
+/* --- Charts --------------------------------------------------------------- */
+
+.chart-figure { margin: 0 0 20px; }
+.chart-figure:last-of-type { margin-bottom: 8px; }
+
+.chart-title {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  margin-bottom: 4px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--heading);
+}
+
+/* A single series per chart needs no legend box -- the title says what is
+   plotted. This is just a key so the title and its line share an identity. */
+.chart-key {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  flex: none;
+}
+
+.chart-key-inquiries { background: #c4162e; }
+.chart-key-tickets { background: #2b6cb0; }
+
+.chart-host {
+  position: relative;
+  width: 100%;
+}
+
+.chart { display: block; }
+
+.chart:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 2px;
+}
+
+/* Recessive: one step off the surface, hairline, solid. Never dashed -- a
+   dashed grid reads as a threshold. */
+.chart-grid line {
+  stroke: var(--border);
+  stroke-width: 1;
+}
+
+.chart-tick {
+  fill: var(--muted);
+  font-size: 11px;
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-rule {
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.chart-capture { cursor: crosshair; }
+
+.chart-readout {
+  position: absolute;
+  top: 0;
+  transform: translateX(-50%);
+  padding: 3px 8px;
+  border-radius: var(--radius);
+  background: var(--navy);
+  color: #fff;
+  font-size: 12px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-table { margin-top: 4px; }
+
+.chart-table summary {
+  font-size: 13px;
+  color: var(--muted);
+  cursor: pointer;
+}
+
+.chart-table summary:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 2px;
+}
+
+.chart-table .data-table { margin-top: 12px; }
+
+/* --- Tables --------------------------------------------------------------- */
+
+/* Wide content scrolls inside its own box. Without this the whole page gets a
+   horizontal scrollbar on a narrow window and the topbar slides away with it. */
+.table-scroll {
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+
+.data-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-sunken);
+  text-align: left;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--muted);
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.data-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: top;
+}
+
+.data-table tr:last-child td { border-bottom: none; }
+
+/* Columns of numbers do align vertically, so here tabular figures are right. */
+.chart-table .data-table td { font-variant-numeric: tabular-nums; }
+
+.table-empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--muted);
+}
+
+/* --- The exchange log ----------------------------------------------------- */
+
+.msg-filters {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.msg-search {
+  flex: 1 1 240px;
+  min-width: 180px;
+}
+
+.msg-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  color: var(--text);
+}
+
+.msg-when {
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Capped so one pasted CV in the question column cannot make a row taller than
+   the screen and push everything else out of view. */
+.msg-text { max-width: 340px; }
+
+/* The question is the row's control: it opens the conversation. A button
+   rather than a link because there is no URL for a thread -- and styled flat
+   so the table does not turn into a page of blue text. */
+.msg-open {
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  background: none;
+  border: none;
+  padding: 0;
+  color: var(--text);
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--border-strong);
+  text-underline-offset: 3px;
+}
+
+.msg-open:hover { color: var(--crimson); }
+
+.msg-open:focus-visible {
+  outline: 2px solid var(--crimson-bright);
+  outline-offset: 2px;
+}
+
+.chip-quiet {
+  background: var(--surface-sunken);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.outcome {
+  display: inline-block;
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+/* The same tone vocabulary the banner uses, so a colour means the same thing
+   on every page. Each one carries its own words, so none of these is
+   colour-alone. */
+.outcome[data-tone="ok"] { color: var(--ok); }
+.outcome[data-tone="warn"] { color: var(--warn); }
+.outcome[data-tone="error"] { color: var(--danger); }
+.outcome[data-tone="muted"] { color: var(--muted); }
+
+.outcome-tools {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 12px;
+}
+
+.pager-status {
+  font-size: 13px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.pager-buttons {
+  display: flex;
+  gap: var(--gap);
+}
+
+/* --- Conversation dialog -------------------------------------------------- */
+
+.thread-dialog {
+  width: min(760px, 92vw);
+  max-height: 82vh;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 24px;
+  background: var(--surface);
+  color: var(--text);
+}
+
+.thread-dialog::backdrop { background: rgb(22 32 58 / 45%); }
+
+.thread-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.thread-head h3 {
+  margin: 0;
+  font-size: 16px;
+  color: var(--heading);
+}
+
+.thread-body {
+  margin-top: 16px;
+  max-height: 58vh;
+  overflow-y: auto;
+}
+
+.turn {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.turn:last-child { border-bottom: none; }
+
+.turn p { margin: 0 0 6px; }
+
+/* The message text is user-supplied and may be one unbroken 8000-character
+   string, which would otherwise stretch the dialog off the screen. */
+.turn-q span:last-child,
+.turn-a span:last-child {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.turn-who {
+  display: inline-block;
+  min-width: 76px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  vertical-align: top;
+}
+
+.turn-a { color: var(--heading); }
+
+.turn-meta {
+  font-size: 12px;
+  color: var(--muted);
+  padding-left: 76px;
+}
+
+@media (max-width: 760px) {
+  .stat-row { grid-template-columns: 1fr; }
+  .msg-text { max-width: 220px; }
+  .turn-meta { padding-left: 0; }
 }
 
 @media (prefers-reduced-motion: reduce) {

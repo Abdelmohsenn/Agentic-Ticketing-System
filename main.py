@@ -7,14 +7,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "src"))
 
-from app.assistant import ITI_Assistant
 from app.agent.llm import get_llm
 from app.agent.prompts.system import SYSTEM_PROMPT
+from app.assistant import ITI_Assistant
 from app.contracts.llm import Message
+from app.core.config import get_settings
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
-from app.rag.retrieval.pgvector import PgVectorRetriever
 from app.rag.ingestion.pipeline import ingest_directory
+from app.rag.retrieval.pgvector import PgVectorRetriever
 
 KB_DIR = Path(__file__).resolve().parent / "data" / "kb_sources"
 
@@ -161,7 +162,7 @@ async def answer_question(question: str) -> str:
         # A single (track, section) pair only ever has 1-2 chunks; a track
         # with no section match has ~9-10 total, and 32 was previously
         # returning every chunk in the whole KB when neither matched.
-        top_k = 5 if section else 12
+        top_k = get_settings().top_k or 20
         results = await retriever.search_hybrid(
             query_vec, question, top_k=top_k, filters=filters or None
         )
@@ -201,7 +202,13 @@ async def main() -> None:
             if not question:
                 continue
 
-            print("Answer:", await assistant.answer(question, session_id=session_id))
+            answer = await assistant.answer(question, session_id=session_id)
+
+            trace = assistant.last_trace(session_id)
+            if trace:
+                print(f"\n{trace.as_text()}\n")
+
+            print("Answer:", answer)
     finally:
         # The loop runs until the user quits, so disposing has to happen here
         # rather than after a single question.

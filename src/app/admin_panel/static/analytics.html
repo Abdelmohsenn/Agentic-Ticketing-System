@@ -1,0 +1,218 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Chat Analytics</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header class="topbar">
+  <div class="topbar-inner topbar-inner-wide">
+    <h1>ITI <span>Admin Panel</span></h1>
+
+    <nav class="page-switch" aria-label="Sections">
+      <a href="/">Institute information</a>
+      <a href="/documents">Knowledge documents</a>
+      <a href="/analytics" aria-current="page">Chat analytics</a>
+    </nav>
+
+    <div class="topbar-actions">
+      <span id="who" class="who"></span>
+      <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
+    </div>
+  </div>
+</header>
+
+<div class="page page-wide">
+
+  <div class="page-head">
+    <div class="page-head-text">
+      <h2>Chat Analytics</h2>
+      <p>What the assistant has been asked, and what it did about it.</p>
+    </div>
+
+    <!--
+      One filter row for the whole page, not one per card. Everything below
+      re-reads against the same window.
+    -->
+    <div class="page-head-actions">
+      <label class="filter-label" for="days">Period</label>
+      <select id="days" class="filter-select">
+        <option value="7">Last 7 days</option>
+        <option value="30" selected>Last 30 days</option>
+        <option value="90">Last 90 days</option>
+        <option value="365">Last year</option>
+      </select>
+    </div>
+  </div>
+
+  <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>
+
+  <!-- --- The numbers --------------------------------------------------- -->
+
+  <div class="stat-row" id="stats">
+    <div class="stat-card">
+      <span class="stat-label">Inquiries</span>
+      <span class="stat-value" id="stat-inquiries">&mdash;</span>
+      <span class="stat-note" id="stat-inquiries-note"></span>
+    </div>
+
+    <div class="stat-card">
+      <span class="stat-label">Tickets created</span>
+      <span class="stat-value" id="stat-tickets">&mdash;</span>
+      <span class="stat-note" id="stat-tickets-note"></span>
+    </div>
+
+    <!--
+      Marked estimated in the label itself, not only in the footnote. Nobody
+      asked the user whether their question was resolved, so this number is
+      inferred and must never be read as a measured resolution rate.
+    -->
+    <div class="stat-card">
+      <span class="stat-label">
+        Answered from KB
+        <span class="stat-tag" title="Estimated, not measured. Counts inquiries where retrieval returned something, the turn did not open a ticket, and the reply was not one of our canned failures. A confident wrong answer still counts here.">estimated</span>
+      </span>
+      <span class="stat-value" id="stat-answered">&mdash;</span>
+      <span class="stat-note" id="stat-answered-note"></span>
+    </div>
+  </div>
+
+  <p class="hint" id="coverage-note"></p>
+
+  <!-- --- The trend ------------------------------------------------------ -->
+
+  <!--
+    Two charts, not one with two y-axes. Inquiries run in the hundreds and
+    tickets in the single digits, so a shared scale flattens tickets to the
+    baseline and separate scales on one plot would invent a correlation that is
+    not in the data. Same x-axis, stacked, read together.
+  -->
+  <fieldset class="group">
+    <legend>Per day</legend>
+
+    <figure class="chart-figure">
+      <figcaption class="chart-title">
+        <span class="chart-key chart-key-inquiries" aria-hidden="true"></span>
+        Inquiries per day
+      </figcaption>
+      <div class="chart-host" id="chart-inquiries"></div>
+    </figure>
+
+    <figure class="chart-figure">
+      <figcaption class="chart-title">
+        <span class="chart-key chart-key-tickets" aria-hidden="true"></span>
+        Tickets per day
+      </figcaption>
+      <div class="chart-host" id="chart-tickets"></div>
+    </figure>
+
+    <!--
+      The table twin. Every value in the charts above is reachable here without
+      hovering anything, which is what keeps the tooltip an enhancement rather
+      than the only way to read the data.
+    -->
+    <details class="chart-table">
+      <summary>Show these figures as a table</summary>
+      <div class="table-scroll">
+        <table class="data-table">
+          <thead>
+            <tr><th scope="col">Day</th><th scope="col">Exchanges</th><th scope="col">Inquiries</th><th scope="col">Tickets</th></tr>
+          </thead>
+          <tbody id="daily-table"></tbody>
+        </table>
+      </div>
+    </details>
+  </fieldset>
+
+  <!-- --- The log -------------------------------------------------------- -->
+
+  <fieldset class="group">
+    <legend>Exchanges</legend>
+
+    <form class="msg-filters" id="msg-filters">
+      <input type="search" id="msg-q" class="msg-search" placeholder="Search questions and answers"
+             aria-label="Search questions and answers" autocomplete="off">
+
+      <label class="filter-label" for="msg-channel">Channel</label>
+      <select id="msg-channel" class="filter-select">
+        <option value="">All channels</option>
+      </select>
+
+      <label class="msg-toggle">
+        <input type="checkbox" id="msg-only-inquiries">
+        Inquiries only
+      </label>
+
+      <button type="submit" class="btn btn-quiet">Apply</button>
+    </form>
+
+    <div class="table-scroll">
+      <table class="data-table msg-table">
+        <thead>
+          <tr>
+            <th scope="col">When</th>
+            <th scope="col">Question</th>
+            <th scope="col">Answer</th>
+            <th scope="col">Channel</th>
+            <th scope="col">Outcome</th>
+          </tr>
+        </thead>
+        <tbody id="msg-rows"></tbody>
+      </table>
+    </div>
+
+    <div class="pager">
+      <span class="pager-status" id="pager-status"></span>
+      <div class="pager-buttons">
+        <button type="button" class="btn btn-quiet" id="page-prev" disabled>Previous</button>
+        <button type="button" class="btn btn-quiet" id="page-next" disabled>Next</button>
+      </div>
+    </div>
+  </fieldset>
+
+</div>
+
+<!--
+  One logged exchange. The question and answer are user-supplied text and are
+  written with textContent only -- never innerHTML -- so a question containing
+  markup renders as the characters someone typed.
+-->
+<template id="tpl-msg">
+  <tr class="msg-row">
+    <td class="msg-when"><time data-when></time></td>
+    <td class="msg-text"><button type="button" class="msg-open" data-question title="Open this conversation"></button></td>
+    <td class="msg-text" data-answer></td>
+    <td><span class="chip chip-quiet" data-channel></span></td>
+    <td data-outcome></td>
+  </tr>
+</template>
+
+<!--
+  The conversation drill-down. A native <dialog> so Escape, focus trapping and
+  the backdrop come from the browser rather than from us.
+-->
+<dialog id="thread-dialog" class="thread-dialog">
+  <div class="thread-head">
+    <h3 id="thread-title">Conversation</h3>
+    <button type="button" class="btn btn-quiet" id="thread-close">Close</button>
+  </div>
+  <p class="hint" id="thread-meta"></p>
+  <div class="thread-body" id="thread-body"></div>
+</dialog>
+
+<template id="tpl-turn">
+  <div class="turn">
+    <p class="turn-q"><span class="turn-who">User</span><span data-q></span></p>
+    <p class="turn-a"><span class="turn-who">Assistant</span><span data-a></span></p>
+    <p class="turn-meta" data-meta></p>
+  </div>
+</template>
+
+<script type="module" src="/js/analytics.js"></script>
+</body>
+</html>
