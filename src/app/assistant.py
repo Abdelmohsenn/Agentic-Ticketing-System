@@ -25,6 +25,7 @@ from langchain_core.messages import ToolMessage
 
 from app.agent.agent import build_agent
 from app.agent.fallbacks import TOOL_CALL_FAILED_MESSAGE
+from app.agent.gate_history import format_history
 from app.agent.guardrail_check import GuardrailVerdict, check_reply
 from app.agent.inquiry_log import log_exchange
 from app.agent.llm import get_llm
@@ -223,8 +224,12 @@ class ITI_Assistant:
         """What retrieval did on the most recent turn of this session."""
         return self._traces.get(session_id)
 
-    def needs_retrieval(self, question: str) -> bool:
-        prompt = RAG_GATE_PROMPT.format(message=question)
+    def needs_retrieval(self, question: str, history: list[tuple[str, str]]) -> bool:
+        rendered_history = format_history(history, _HISTORY_MAXLEN)
+        prompt = RAG_GATE_PROMPT.format(
+            history=rendered_history or "(no earlier messages)",
+            message=question,
+        )
         response = self._rag_gate_llm.invoke([("user", prompt)])
         return response.content.strip().upper().startswith("Y")
 
@@ -349,7 +354,7 @@ class ITI_Assistant:
             # return ten chunks for a pasted OTP code, so this decision is what
             # keeps noise out of the prompt, not just what saves a query.
             gate_started = time.perf_counter()
-            trace.gate = self.needs_retrieval(question)
+            trace.gate = self.needs_retrieval(question, list(history))
             trace.gate_ms = (time.perf_counter() - gate_started) * 1000
 
             if trace.gate:
@@ -460,7 +465,7 @@ class ITI_Assistant:
         # about track prerequisites and invite it to answer with them.
         context = ""
         search_query = ""
-        if self.needs_retrieval(question):
+        if self.needs_retrieval(question, list(history)):
             search_query = rewrite_query(question, list(history))
             context = await self.retrieve_context(search_query)
 

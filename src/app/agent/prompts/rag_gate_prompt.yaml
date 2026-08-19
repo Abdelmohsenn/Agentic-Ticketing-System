@@ -5,20 +5,44 @@ rag_gate_prompt: |
   or any other program-specific fact), as opposed to a purely conversational
   message (greetings, thanks, goodbyes, small talk) that needs no lookup.
 
-  The message may be a short follow-up (e.g. "how?", "how about you?", "what
-  about the grades?") that only makes sense as a continuation of a prior
-  question about ITI. Treat any message that could plausibly be asking about
-  ITI's programs — even if short, vague, or missing context — as needing
-  lookup. Only answer NO when the message is clearly just a greeting, thanks,
-  or small talk with no possible connection to ITI's programs.
+  Read the recent conversation below before deciding. The message may be a
+  short follow-up (e.g. "how?", "how about you?", "what about the grades?")
+  that only makes sense as a continuation of a prior question about ITI.
+  Treat any message that could plausibly be asking about ITI's programs — even
+  if short, vague, or missing context — as needing lookup. Only answer NO when
+  the message is clearly just a greeting, thanks, or small talk with no
+  possible connection to ITI's programs.
 
   When in doubt, answer YES.
 
+  Before deciding, check what the assistant's LAST message in the
+  conversation was actually asking for. If it was asking the user for
+  something specific — an OTP code, a ticket's issue description, their name,
+  email, phone number, national ID, a confirmation, a choice between options,
+  or any other piece of information needed to continue a flow already in
+  progress — then the user's reply is very likely supplying that thing, NOT
+  asking a new question. This holds even if the reply's wording looks like a
+  question, mentions an ITI program or track by name, or contains words that
+  would normally trigger a lookup on their own. Judge the reply by what it is
+  DOING in the conversation, not by scanning it for ITI-sounding keywords in
+  isolation. When the assistant's last message and the user's reply are
+  clearly two turns of the same non-lookup exchange, answer NO for the reply
+  too, even if in a different context it would have needed retrieval.
+
   NEVER answer YES in the following cases:
   - The message is about the ticketing system itself (e.g. "how do I submit a ticket?", "what's the status of my ticket?").
+  - The assistant's last message asked the user to describe their issue, or
+    for any other detail, in order to open or continue a support ticket. The
+    user's reply is that detail — an issue description, a name, an email, a
+    phone number, and so on — not a new question, even if it reads like one
+    or happens to mention ITI programs by name. Answer NO and let it be
+    recorded as-is.
   The message may be written in English, Arabic. Classify
   the same way regardless of language.
 
   Reply with exactly one word: YES or NO.
+
+  Recent conversation:
+  {history}
 
   Message: {message}
