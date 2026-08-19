@@ -14,10 +14,17 @@ from enum import Enum
 
 from pydantic import BaseModel, Field
 
+from app.agent.gate_history import format_history
 from app.agent.prompts.guardrail_check_prompt_loader import GUARDRAIL_CHECK_PROMPT
 from app.core.config import get_settings
 
 logger = logging.getLogger(__name__)
+
+# Two full turns (user + assistant each). Enough for the reviewer to see that
+# a reply is continuing a flow the user themselves started -- an OTP sent to
+# the address on their own record reads as a leak without the turn where they
+# gave their national id.
+_HISTORY_TURNS = 4
 
 
 class GuardrailVerdict(str, Enum):
@@ -41,10 +48,22 @@ def _get_guardrail_llm():
     return get_llm(settings.rag_gate_model_name or settings.llm_model)
 
 
-async def check_reply(question: str, answer: str) -> GuardrailCheck:
+async def check_reply(
+    question: str, answer: str, history: list[tuple[str, str]] | None = None
+) -> GuardrailCheck:
     """Reviews one draft reply. Fails open: any error is treated as Pass,
-    because a broken reviewer must never block a working assistant."""
-    prompt = GUARDRAIL_CHECK_PROMPT.format(question=question, answer=answer)
+    because a broken reviewer must never block a working assistant.
+
+    `history` is the recent conversation, so a reply that only makes sense as
+    the continuation of an earlier turn is judged as such rather than in
+    isolation.
+    """
+    rendered_history = format_history(history or [], _HISTORY_TURNS)
+    prompt = GUARDRAIL_CHECK_PROMPT.format(
+        history=rendered_history or "(no earlier messages)",
+        question=question,
+        answer=answer,
+    )
 
     try:
         structured = _get_guardrail_llm().with_structured_output(GuardrailCheck)

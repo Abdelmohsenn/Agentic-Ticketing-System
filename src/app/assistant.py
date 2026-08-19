@@ -383,7 +383,7 @@ class ITI_Assistant:
         # resend too, that second reply ships anyway -- a reply that is imperfect
         # beats one that never arrives because two automated reviewers disagree
         # forever.
-        review = await check_reply(question, answer)
+        review = await check_reply(question, answer, list(history))
         trace.guardrail_verdict = review.verdict.value
         trace.guardrail_reason = review.reason
         if review.verdict is GuardrailVerdict.PASS:
