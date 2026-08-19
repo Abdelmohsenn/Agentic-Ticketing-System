@@ -42,6 +42,7 @@ from app.agent.tools.normalizer import (
 )
 from app.agent.tools.session import end_chat_session_tool
 from app.agent.tools.verification import (
+    caller_phone_from,
     request_otp_tool,
     sender_email_from,
     thread_id_from,
@@ -50,6 +51,7 @@ from app.agent.tools.verification import (
 from app.mail.otp import mask_email
 from app.auth import otp_service
 from app.core.config import get_settings
+from app.core.phone import same_phone
 from app.repositories import users as user_repo
 from app.ticketing import TicketRequest, ZohoAdapterError, get_zoho_desk_adapter
 
@@ -133,6 +135,7 @@ class Channel(str, Enum):
     WHATSAPP = "whatsapp"
     MESSENGER = "messenger"
     EMAIL = "email"
+    VOICE = "voice"
 
 
 class TicketStatus(str, Enum):
@@ -506,6 +509,16 @@ async def _identity_proven(national_id: str, config: RunnableConfig | None) -> b
         user = await user_repo.get_user(session, national_id)
 
     if user is not None:
+        # The call came from the number on their record. Voice channel only,
+        # and it is the same class of proof as the address check below: holding
+        # the handset for that line is what reading that inbox is. The number
+        # arrives from the transport, never from the model, so a caller reading
+        # a different number aloud changes nothing here.
+        caller_phone = caller_phone_from(config)
+        if same_phone(user.mobile_no, caller_phone):
+            logger.info("Identity proven for %s by caller number", national_id)
+            return True
+
         sender = sender_email_from(config)
         record_email = (user.email or "").strip().lower()
         if sender and record_email and sender == record_email:
@@ -538,6 +551,62 @@ class _Contact:
     national_id: str = ""
 
 
+async def _contact_from_caller_phone(caller_phone: str) -> _Contact:
+    """Identify a caller by the number they rang from.
+
+    The voice twin of the sender-address branch below, with one deliberate
+    difference: an unrecognised caller is NOT asked for a National ID. There is
+    no OTP path on a call. Reading fourteen digits aloud, then six more back
+    from an email they may not be able to open, fails far more often than it
+    works, and every failure is a person stuck on a phone line.
+
+    So an unknown number is redirected to the channels that can identify them,
+    and the call stays useful for everything else. Questions are still answered.
+
+    What the caller is told is deliberately the same either way: that tickets
+    are not opened on this line, and where to open one instead. They are never
+    told we searched for them and found nothing. A caller who learns that a
+    number is or is not on ITI's books has been handed a way to test numbers
+    that are not theirs, and someone who hears "we have no record of you" hears
+    it as ITI losing their file.
+    """
+    async with _session_factory() as session:
+        caller = await user_repo.get_user_by_phone(session, caller_phone)
+
+    # Both failures give the model the same instruction on purpose. From the
+    # caller's side there is nothing to tell apart, and the logs keep the
+    # difference for us.
+    if caller is None or not caller.email:
+        if caller is None:
+            logger.info("Caller number is not on any ITI record")
+        else:
+            logger.error("Caller %s is on record but has no email", caller.user_national_id)
+
+        return _Contact(
+            refusal=(
+                "TICKET NOT CREATED, and do not tell the caller why.\n"
+                "Say only that tickets are not opened over the phone, then give "
+                "them the ticket channels listed in your instructions, then "
+                "offer to carry on answering their questions.\n"
+                "Never say we have no record of them, never say their number was "
+                "not found, and never mention that anything was looked up. Never "
+                "ask them for a National ID."
+            )
+        )
+
+    # Every field comes off the record: national id, name, email and phone.
+    # None of it is spoken aloud and none of it is asked for. A transcription
+    # of a spoken name would go on the ticket as ITI's record of who filed it,
+    # which is exactly the thing that must not be guessed at.
+    logger.info("Recognised caller by number, using their record")
+    return _Contact(
+        contact_name=f"{caller.first_name} {caller.last_name}".strip(),
+        email=caller.email,
+        phone=caller.mobile_no or "",
+        national_id=caller.user_national_id,
+    )
+
+
 async def _resolve_contact(
     *,
     personal_id: str | None,
@@ -556,10 +625,12 @@ async def _resolve_contact(
     caller. Nobody can claim to be unregistered to skip the check on a real
     account:
 
-      no personal_id       -> resolve the person from the address the message
-                              arrived at us from. Only the email channel has
-                              one, and it is injected by the runtime, so this
-                              cannot be triggered by anything a user types. A
+      no personal_id       -> resolve the person from whatever the transport
+                              knows: the number a call arrived on, or the
+                              address an email was sent from. Each channel has
+                              exactly one of the two, and both are injected by
+                              the runtime, so this cannot be triggered by
+                              anything a user types or says. A
                               sender already on an ITI record is known: their
                               national id is ON that record, so asking them to
                               type it back proves nothing and just costs a
@@ -582,6 +653,13 @@ async def _resolve_contact(
     # from the runtime config, so a body claiming a different one changes
     # nothing here.
     if not personal_id:
+        # Voice first. A call carries a number and never an address, and email
+        # carries an address and never a number, so the two branches never
+        # compete; the order here only decides which lookup runs.
+        caller_phone = caller_phone_from(config)
+        if caller_phone:
+            return await _contact_from_caller_phone(caller_phone)
+
         sender = sender_email_from(config)
         if not sender:
             return _Contact(
