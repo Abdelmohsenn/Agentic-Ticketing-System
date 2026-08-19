@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import UTC, date, datetime, timedelta
 
 from app.core.config import get_settings
-from app.models import OtpCodeTable, UserTable
+from app.models import InquiryTable, OtpCodeTable, UserSummaryTable, UserTable
 from app.rag.models import Document, DocumentChunk
 
 EMBEDDING_DIM = get_settings().embedding_dim
@@ -64,6 +64,48 @@ def make_otp_code(
         sent_to=sent_to,
         expires_at=expires_at if expires_at is not None else utc_now() + expires_in,
     )
+
+
+def make_inquiry(
+    *,
+    thread_id: str = "web-thread-1",
+    question: str = "When do applications open?",
+    answer: str = "Applications open in September.",
+    channel: str | None = "web",
+    is_inquiry: bool | None = True,
+    chunks_found: int | None = 3,
+    escalated: bool = False,
+    tools_used: list[str] | None = None,
+    asked_at: datetime | None = None,
+) -> InquiryTable:
+    """One audit row.
+
+    `asked_at` is settable and every ordering test must set it. The column
+    defaults to `now()`, and in Postgres that is the time the *transaction*
+    started -- so rows written inside one test share a timestamp to the
+    microsecond and come back in arbitrary order.
+    """
+    row = InquiryTable(
+        thread_id=thread_id,
+        question=question,
+        answer=answer,
+        channel=channel,
+        is_inquiry=is_inquiry,
+        chunks_found=chunks_found,
+        escalated=escalated,
+        tools_used=tools_used,
+    )
+    if asked_at is not None:
+        row.asked_at = asked_at
+    return row
+
+
+def make_user_summary(
+    national_id: str = NATIONAL_ID,
+    *,
+    summary: str = "Asked twice about the 9-month track and once about fees.",
+) -> UserSummaryTable:
+    return UserSummaryTable(user_national_id=national_id, summary=summary)
 
 
 # ---------------------------------------------------------------------------

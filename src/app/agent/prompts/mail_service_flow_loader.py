@@ -11,7 +11,7 @@ def load_mail_service_flow_prompt() -> str:
             f"Mail service flow prompt file not found: {PROMPT_YAML_PATH}"
         )
 
-    with open(PROMPT_YAML_PATH, "r", encoding="utf-8") as f:
+    with open(PROMPT_YAML_PATH, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     prompt = config.get("mail_service_flow_prompt")

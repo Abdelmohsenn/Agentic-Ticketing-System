@@ -14,7 +14,7 @@ class reads top to bottom the way the rendered list does.
 
 from __future__ import annotations
 
-from pydantic import Field, model_validator
+from pydantic import Field
 
 from app.schemas import AppModel
 

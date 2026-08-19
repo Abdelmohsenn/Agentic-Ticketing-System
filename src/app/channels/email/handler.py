@@ -23,7 +23,7 @@ def _normalize_html_body(body: str) -> str:
     """Accept the agent's HTML body; strip markdown fences if it wrapped them."""
     text = (body or "").strip()
     if text.startswith("```"):
-        text = re.sub(r"^```(?:html)?\s*", "", text, count=1, flags=re.I)
+        text = re.sub(r"^```(?:html)?\s*", "", text, count=1, flags=re.IGNORECASE)
         text = re.sub(r"\s*```$", "", text)
         text = text.strip()
     if "<" in text and ">" in text:

@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import asyncio
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Literal
 
 State = Literal["running", "succeeded", "failed"]
@@ -28,7 +28,7 @@ class Job:
     state: State = "running"
     message: str = ""
     started_at: str = field(
-        default_factory=lambda: datetime.now(timezone.utc).isoformat(timespec="seconds")
+        default_factory=lambda: datetime.now(UTC).isoformat(timespec="seconds")
     )
     finished_at: str | None = None
     result: dict | None = None
@@ -76,7 +76,7 @@ class JobRegistry:
             job.state = state
             job.message = message
             job.result = result
-            job.finished_at = datetime.now(timezone.utc).isoformat(timespec="seconds")
+            job.finished_at = datetime.now(UTC).isoformat(timespec="seconds")
 
     def get(self, track_id: int) -> Job | None:
         return self._jobs.get(track_id)

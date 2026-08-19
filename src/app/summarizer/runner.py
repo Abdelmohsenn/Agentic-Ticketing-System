@@ -22,7 +22,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import signal
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 
 from app.core.config import get_settings
 from app.core.container import get_container
@@ -41,7 +41,7 @@ async def sweep_once() -> tuple[int, int]:
     """
     settings = get_settings()
     container = get_container()
-    now = datetime.now(timezone.utc)
+    now = datetime.now(UTC)
     idle_before = now - timedelta(minutes=settings.session_idle_minutes)
     since = now - timedelta(hours=settings.session_sweep_lookback_hours)
 
@@ -95,7 +95,7 @@ async def run() -> None:
             # signal does not have to wait out the rest of the interval.
             try:
                 await asyncio.wait_for(stop.wait(), timeout=settings.session_sweep_seconds)
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 pass
     finally:
         logger.info("Session summary worker stopping")

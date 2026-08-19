@@ -304,7 +304,7 @@ async def _run_create_ticket(
     elapsed = round((time.perf_counter() - started) * 1000, 1)
     # A refusal is not a failure. `_resolve_contact` writes these as
     # instructions for the model, so they are handed back verbatim.
-    refused = text.startswith("TICKET NOT CREATED") or text.startswith("REFUSED")
+    refused = text.startswith(("TICKET NOT CREATED", "REFUSED"))
     failed = text.startswith("Failed to create ticket")
 
     logger.info(

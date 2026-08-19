@@ -217,11 +217,18 @@ class InquiryTable(Base):
 
     # Did this turn carry a real question, as opposed to "hi" or "thanks"?
     #
-    # This is the RAG gate's answer (app.assistant.needs_retrieval), which runs
-    # on every turn anyway to decide whether to retrieve, widened to count
-    # ticket-system questions the gate deliberately rejects. NULL means nothing
-    # classified this turn -- the voice agent has no gate -- and NULL is counted
-    # separately on the analytics page rather than folded into either side.
+    # On the text channels this is the RAG gate's answer
+    # (app.assistant.needs_retrieval), which runs on every turn anyway to decide
+    # whether to retrieve, widened to count ticket-system questions the gate
+    # deliberately rejects. On voice there is no gate and the tool calls are the
+    # evidence instead: the knowledge base is reachable only through a tool, so
+    # a turn that called one asked something.
+    #
+    # Every new row is TRUE. `app.agent.inquiry_log` refuses to write anything
+    # else, because this table is read by people and a table of greetings is not
+    # worth reading. FALSE and NULL rows predate that filter and are still
+    # counted separately on the analytics page rather than folded into either
+    # side.
     is_inquiry: Mapped[bool | None] = mapped_column(Boolean(), nullable=True, index=True)
 
     # How many chunks retrieval returned. 0 is a real answer (we searched and

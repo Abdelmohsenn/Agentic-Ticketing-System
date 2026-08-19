@@ -9,7 +9,7 @@ def load_session_summary_prompt() -> str:
     if not PROMPT_YAML_PATH.exists():
         raise FileNotFoundError(f"Session summary prompt file not found: {PROMPT_YAML_PATH}")
 
-    with open(PROMPT_YAML_PATH, "r", encoding="utf-8") as f:
+    with open(PROMPT_YAML_PATH, encoding="utf-8") as f:
         config = yaml.safe_load(f)
 
     prompt = config.get("session_summary_prompt")
