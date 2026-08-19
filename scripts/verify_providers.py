@@ -30,6 +30,7 @@ async def verify_llm() -> None:
     print(f"Response: {response.content!r}")
 
 
+
 async def verify_tool_calling() -> None:
     """Confirms the configured model can actually call a bound tool.
 
