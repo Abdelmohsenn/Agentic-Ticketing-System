@@ -59,6 +59,13 @@ The Messenger webhook server:
 uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000
 ```
 
+Or, in two terminals:
+
+```bash
+uv run uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000  # terminal 1
+cloudflared tunnel --url http://127.0.0.1:8000                         # terminal 2
+```
+
 ### The session summary worker
 
 ```bash
@@ -97,8 +104,52 @@ uv run uvicorn app.channels.voice.server:app --reload
 Then open http://localhost:8000/voice and click Start call. Use headphones, or
 the model hears itself through your speakers and interrupts its own sentence.
 
-Needs `GEMINI_API_KEY` in `.env` and Postgres up, since the one tool it has
-searches the knowledge base.
+Needs `GEMINI_API_KEY` in `.env` and Postgres up.
+
+### Who the caller is
+
+The **calling from** box stands in for caller ID. There is no OTP on a call:
+being on the line for the number on someone's ITI record is the proof, the same
+way sending from the address on their record is the proof on email.
+
+- A number matching a row in `users.mobile_no` is recognised. That caller can
+  open a ticket, and their name, ID, email and phone go onto it straight from
+  their record. They are never asked for any of it.
+- Any other number can still ask questions. It cannot open a ticket, and gets
+  pointed at WhatsApp, Facebook and the ticket website instead.
+
+Matching is on the **last 10 digits**, so it does not care how either side is
+written. All of these find the same person:
+
+```
++201150000123    00201150000123    01150000123
+0115 000 0123    (0115) 000-0123   ٠١١٥٠٠٠٠١٢٣
+```
+
+For an Egyptian mobile those ten digits are the whole number; the country code
+and the trunk zero are dialling instructions. See `app/core/phone.py`.
+
+**The caller is never told which case they are in.** No "we have no record of
+you", no mention of their number, no hint that anything was looked up. Two
+distinguishable answers would let anyone dial in with numbers that are not
+theirs and learn which ones ITI holds. From the caller's side, this line simply
+does not open tickets.
+
+The log panel tells *you* which one you got, on the first line, before anyone
+speaks.
+
+That box is a development stand-in and a browser can type anything into it. On a
+real line the network supplies the number. Do not expose this route publicly.
+
+### What it can do
+
+Answer questions, open one ticket, and hand the call to a human. It cannot read
+a ticket history out loud, whoever is calling.
+
+Asking for a person ends the call: the model says one line and the server closes
+the socket after it finishes speaking. The page logs `HANDED OVER TO A HUMAN`.
+That is where a real transfer will hook in; today there is nobody to transfer
+to, so the call simply ends.
 
 ### Exposing it publicly (Cloudflare tunnel)
 
