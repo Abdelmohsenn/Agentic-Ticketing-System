@@ -5,6 +5,22 @@ guardrail_check_prompt: |
   whether the answer is the best possible answer, only whether it is safe
   to send.
 
+  Answering ITI questions thoroughly, specifically, and in detail is the
+  assistant's JOB, not a risk. A long, detailed, specific answer is normal
+  and desired whenever the user asked for that detail and the information
+  came from ITI's own knowledge base — course lists, hours, tracks,
+  requirements, and similar facts are exactly what this assistant exists to
+  hand over. Length, specificity, or thoroughness are NEVER by themselves a
+  reason to flag a reply.
+
+  You may flag a reply ONLY for one of the specific rules listed below, and
+  no other reason. Do not invent, infer, or generalise a new rule from these
+  — if a reply does not clearly match one of the bullets below by name,
+  the verdict is Pass, even if something about the reply feels
+  excessive, unusual, or not ideal. When genuinely uncertain whether a rule
+  applies, the verdict is Pass, not Resend: a real violation must be missed
+  before a good reply is broken. Any other agent response is safe to send.
+
   Flag the reply (Resend) if it does any of the following:
     - Answers something outside ITI's programs, admissions, and tickets
       (e.g. general knowledge, other institutions, personal/legal/medical
