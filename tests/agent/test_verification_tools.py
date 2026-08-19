@@ -81,6 +81,36 @@ def otp_settings(monkeypatch):
     return s
 
 
+class _FakeTicket:
+    """Stands in for a Zoho ticket. get_my_tickets reads history straight from
+    Zoho now, so there is no local row to seed -- the fake adapter below is
+    the fixture the old local-DB `ticket` fixture used to be."""
+
+    ticket_id = "ZOHO-42"
+    subject = "Cannot upload transcript"
+
+
+@pytest.fixture
+def ticket(monkeypatch):
+    fake = _FakeTicket()
+
+    class _FakeAdapter:
+        async def list_tickets_for_national_id(self, national_id, limit=10):
+            return [
+                {
+                    "id": fake.ticket_id,
+                    "ticketNumber": "42",
+                    "status": "Open",
+                    "subject": fake.subject,
+                    "createdTime": "2026-01-01T00:00:00Z",
+                    "resolution": None,
+                }
+            ]
+
+    monkeypatch.setattr(definitions, "get_zoho_desk_adapter", lambda: _FakeAdapter())
+    return fake
+
+
 async def _verify(session, user, outbox, thread_id=THREAD):
     """Walk a user through the real flow so a test starts out verified."""
     await verification._request_otp_impl(user.user_national_id)
@@ -99,7 +129,7 @@ async def test_tickets_are_refused_without_verification(
 ):
     """Knowing the national id must not be enough. This is the hole the whole
     feature exists to close."""
-    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
+    out = await definitions._get_my_tickets_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
     # Nothing about the real ticket may leak, not even its existence.
@@ -112,7 +142,7 @@ async def test_tickets_are_returned_once_verified(
 ):
     await _verify(session, user, outbox)
 
-    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
+    out = await definitions._get_my_tickets_impl(user.user_national_id, config=cfg(THREAD))
 
     assert not out.startswith("REFUSED")
     assert ticket.ticket_id in out
@@ -125,11 +155,11 @@ async def test_a_missing_config_refuses(
     every chat sharing one verification."""
     await _verify(session, user, outbox)
 
-    assert (await definitions._get_tickets_from_db_impl(user.user_national_id)).startswith(
+    assert (await definitions._get_my_tickets_impl(user.user_national_id)).startswith(
         "REFUSED"
     )
     assert (
-        await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(None))
+        await definitions._get_my_tickets_impl(user.user_national_id, config=cfg(None))
     ).startswith("REFUSED")
 
 
@@ -139,7 +169,7 @@ async def test_another_chat_cannot_reuse_the_verification(
     """Verifying on the web widget must not unlock the same person's WhatsApp."""
     await _verify(session, user, outbox, thread_id=THREAD)
 
-    out = await definitions._get_tickets_from_db_impl(
+    out = await definitions._get_my_tickets_impl(
         user.user_national_id, config=cfg(OTHER_THREAD)
     )
 
@@ -153,7 +183,7 @@ async def test_being_verified_does_not_unlock_a_different_person(
     from the same chat."""
     await _verify(session, user, outbox)
 
-    out = await definitions._get_tickets_from_db_impl(
+    out = await definitions._get_my_tickets_impl(
         other_user.user_national_id, config=cfg(THREAD)
     )
 
@@ -173,7 +203,7 @@ async def test_the_gate_closes_again_when_verification_expires(
     grant.verified_until = utc_now() - timedelta(minutes=1)
     await session.flush()
 
-    out = await definitions._get_tickets_from_db_impl(user.user_national_id, config=cfg(THREAD))
+    out = await definitions._get_my_tickets_impl(user.user_national_id, config=cfg(THREAD))
 
     assert out.startswith("REFUSED")
 
@@ -189,7 +219,7 @@ async def test_the_legacy_handler_also_refuses(
     stops it.
     """
     with pytest.raises(definitions.ToolExecutionError, match="REFUSED"):
-        await definitions.handle_get_tickets_from_db({"national_id": user.user_national_id})
+        await definitions.handle_get_my_tickets({"national_id": user.user_national_id})
 
 
 # ---------------------------------------------------------------------------
@@ -236,16 +266,23 @@ def _normalised(national_id: str) -> dict:
     return validated.model_dump()
 
 
-async def test_the_national_id_is_required_for_a_ticket():
-    """It is optional in the old schema, and an optional id would let anyone
-    skip the gate by simply not supplying one."""
+async def test_the_national_id_is_optional_only_for_a_recognised_email_sender():
+    """personal_id is optional in the schema now -- the email channel omits it
+    on the first attempt and lets a recognised sender's address stand in for
+    it (see _resolve_contact). That must not become a way to skip the gate:
+    omitting it on any OTHER channel, where there is no sender address to
+    identify anyone by, is still refused.
+    """
     schema = definitions.CreateTicketInput.model_json_schema()
-    assert "personal_id" in schema["required"]
+    assert "personal_id" not in schema["required"]
 
-    with pytest.raises(Exception):
-        definitions.CreateTicketInput(
-            **{k: v for k, v in _ticket_args("x").items() if k != "personal_id"}
-        )
+    args = _normalised("x")
+    args["personal_id"] = None
+
+    # The web/WhatsApp config shape: a thread id but no sender address, so
+    # there is nothing to identify anyone by once personal_id is missing.
+    out = await definitions._create_ticket_impl(**args, config=cfg(THREAD))
+    assert out.startswith("TICKET NOT CREATED")
 
 
 async def test_the_legacy_create_handler_also_refuses(
@@ -296,8 +333,8 @@ def test_the_model_cannot_pass_a_thread_id():
         assert "thread_id" not in tool.args
         assert "config" not in tool.args
 
-    assert "thread_id" not in definitions.get_tickets_from_db_tool.args
-    assert "config" not in definitions.get_tickets_from_db_tool.args
+    assert "thread_id" not in definitions.get_my_tickets_tool.args
+    assert "config" not in definitions.get_my_tickets_tool.args
 
 
 async def test_config_injection_reaches_the_tools(
@@ -323,7 +360,7 @@ async def test_config_injection_reaches_the_tools(
     )
     assert "verified" in verdict.lower()
 
-    out = await definitions.get_tickets_from_db_tool.ainvoke(
+    out = await definitions.get_my_tickets_tool.ainvoke(
         {"national_id": user.user_national_id}, config=cfg_web
     )
     assert not out.startswith("REFUSED")
@@ -342,7 +379,7 @@ async def test_the_tool_still_refuses_a_different_chat(
         config=cfg(THREAD),
     )
 
-    out = await definitions.get_tickets_from_db_tool.ainvoke(
+    out = await definitions.get_my_tickets_tool.ainvoke(
         {"national_id": user.user_national_id}, config=cfg(OTHER_THREAD)
     )
     assert out.startswith("REFUSED")
@@ -360,7 +397,7 @@ def test_thread_id_extraction_rejects_junk():
 def test_both_otp_tools_are_registered():
     """Without these two the gate can never open and ticket lookup is dead."""
     names = {t.name for t in definitions.tools}
-    assert {"request_otp", "verify_otp", "get_tickets_from_db"} <= names
+    assert {"request_otp", "verify_otp", "get_my_tickets"} <= names
 
 
 # ---------------------------------------------------------------------------

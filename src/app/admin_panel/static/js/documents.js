@@ -12,13 +12,24 @@
  * same reason kb_writer.list_tracks() exists.
  */
 
-import { ApiError, listTracks, trackJob, uploadTrackDocument } from "./api.js";
+import {
+  addTrack,
+  ApiError,
+  deleteTrack,
+  listTracks,
+  reingestJob,
+  reingestKnowledgeBase,
+  renameTrack,
+  trackJob,
+  uploadTrackDocument,
+} from "./api.js";
 import { loadAdmin, wireSignOut } from "./session.js";
 
 const scopesEl = document.getElementById("scopes");
 const banner = document.getElementById("banner");
 const scopeTemplate = document.getElementById("tpl-scope");
 const trackTemplate = document.getElementById("tpl-track");
+const reingestBtn = document.getElementById("reingest-btn");
 
 // Mirrors track_documents.MAX_UPLOAD_BYTES. Checked here as well as on the
 // server so a 30 MB file is refused instantly instead of after the upload.
@@ -148,6 +159,108 @@ function paintTrack(trackEl, row) {
   trackEl.querySelector(".track-import").classList.toggle("is-disabled", busy);
 }
 
+/** Swap the name for an editable field, or back again. */
+function setRenaming(trackEl, on) {
+  const nameEl = trackEl.querySelector("[data-track-name]");
+  const input = trackEl.querySelector("[data-track-rename]");
+  const button = trackEl.querySelector("[data-track-edit]");
+
+  nameEl.hidden = on;
+  input.hidden = !on;
+  button.hidden = on;
+
+  if (on) {
+    input.value = nameEl.textContent;
+    input.focus();
+    input.select();
+  }
+}
+
+async function commitRename(row, trackEl) {
+  const input = trackEl.querySelector("[data-track-rename]");
+  const name = input.value.trim();
+
+  if (!name || name === row.track) {
+    setRenaming(trackEl, false);
+    return;
+  }
+
+  input.disabled = true;
+  try {
+    const result = await renameTrack(row.track_id, name);
+
+    // The row object is the source of truth for every later paint, so it has
+    // to move with the server rather than only the text on screen.
+    row.track = result.new_name;
+    trackEl.querySelector("[data-track-name]").textContent = result.new_name;
+
+    // Not "saved": the knowledge base has the new name but the vector store
+    // still answers under the old one, and an admin who is not told that will
+    // read the next stale answer as a bug.
+    showBanner(result.applies || `Renamed to "${result.new_name}".`, "warn");
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not rename this track.";
+    showBanner(message, "error");
+  } finally {
+    input.disabled = false;
+    setRenaming(trackEl, false);
+  }
+}
+
+/** Re-count a scope's tracks and word the heading as buildScope does. */
+function updateScopeCount(scopeEl) {
+  const section = scopeEl.closest(".scope");
+  if (!section) return;
+
+  const remaining = section.querySelectorAll(".track").length;
+  const countEl = section.querySelector("[data-scope-count]");
+  // Worded as buildScope words it, or the heading reads "5" where every other
+  // scope reads "5 tracks".
+  if (countEl) {
+    countEl.textContent = `${remaining} track${remaining === 1 ? "" : "s"}`;
+  }
+}
+
+async function confirmDelete(row, trackEl) {
+  // A confirm() rather than a quiet delete: this removes a track's whole
+  // description and its uploaded document, and the panel offers no way back --
+  // recovery means a file in data/kb_backups and someone at a terminal.
+  const ok = window.confirm(
+    `Delete "${row.track}"?\n\n` +
+      "This removes the track from the knowledge base along with any document " +
+      "uploaded for it. It cannot be undone from here."
+  );
+  if (!ok) return;
+
+  const button = trackEl.querySelector("[data-track-delete]");
+  button.disabled = true;
+
+  try {
+    const result = await deleteTrack(row.track_id);
+
+    // Drop the row in place. Re-fetching the whole list would collapse every
+    // open scope and lose the admin's place in it.
+    //
+    // An emptied scope stays on the page, because its add form is the only way
+    // to put a track back into it -- removing the section would make deleting
+    // a scope's last track a one-way door.
+    const scopeEl = trackEl.closest("[data-scope-body]");
+    trackEl.remove();
+    if (scopeEl) updateScopeCount(scopeEl);
+
+    showBanner(
+      result.applies || `Deleted "${result.track}".`,
+      "warn"
+    );
+  } catch (error) {
+    button.disabled = false;
+    const message =
+      error instanceof ApiError ? error.message : "Could not delete this track.";
+    showBanner(message, "error");
+  }
+}
+
 function buildTrack(row) {
   const trackEl = trackTemplate.content.firstElementChild.cloneNode(true);
 
@@ -163,8 +276,73 @@ function buildTrack(row) {
     if (file) startUpload(row, trackEl, file);
   });
 
+  trackEl
+    .querySelector("[data-track-edit]")
+    .addEventListener("click", () => setRenaming(trackEl, true));
+
+  trackEl
+    .querySelector("[data-track-delete]")
+    .addEventListener("click", () => confirmDelete(row, trackEl));
+
+  const renameInput = trackEl.querySelector("[data-track-rename]");
+  renameInput.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commitRename(row, trackEl);
+    } else if (event.key === "Escape") {
+      setRenaming(trackEl, false);
+    }
+  });
+  // Clicking away commits too. Leaving the field open after the admin has
+  // moved on would let a second click land on a different row's pencil while
+  // this one still looks editable.
+  renameInput.addEventListener("blur", () => {
+    if (!renameInput.hidden) commitRename(row, trackEl);
+  });
+
   paintTrack(trackEl, row);
   return trackEl;
+}
+
+async function submitNewTrack(scopeName, scopeEl) {
+  const input = scopeEl.querySelector("[data-add-name]");
+  const button = scopeEl.querySelector("[data-add-submit]");
+  const name = input.value.trim();
+  if (!name) return;
+
+  input.disabled = true;
+  button.disabled = true;
+
+  try {
+    const result = await addTrack(name, scopeName);
+
+    // Appended rather than re-fetched, for the same reason delete removes its
+    // row in place: reloading would collapse every open scope and lose where
+    // the admin was. The row is built from the server's answer, so its
+    // track_id is the one the server allocated.
+    const list = scopeEl.querySelector("[data-tracks]");
+    list.append(
+      buildTrack({
+        track_id: result.track_id,
+        track: result.track,
+        category: result.category,
+        document: null,
+        job: null,
+      })
+    );
+    updateScopeCount(scopeEl);
+
+    input.value = "";
+    showBanner(result.applies || `Added "${result.track}".`, "warn");
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not add this track.";
+    showBanner(message, "error");
+  } finally {
+    input.disabled = false;
+    button.disabled = false;
+    input.focus();
+  }
 }
 
 function buildScope(name, rows, index) {
@@ -176,6 +354,13 @@ function buildScope(name, rows, index) {
 
   const list = scopeEl.querySelector("[data-tracks]");
   for (const row of rows) list.append(buildTrack(row));
+
+  scopeEl.querySelector("[data-add-form]").addEventListener("submit", (event) => {
+    // The form exists for the Enter key and the required-field check; the
+    // page never navigates, so the default submit has to be stopped.
+    event.preventDefault();
+    submitNewTrack(name, scopeEl);
+  });
 
   const toggle = scopeEl.querySelector(".scope-toggle");
   toggle.addEventListener("click", () => {
@@ -289,6 +474,60 @@ async function followJob(row, trackEl) {
   };
   paintTrack(trackEl, row);
 }
+
+// --- Re-ingest ---------------------------------------------------------
+
+/** Polls the whole-KB job the same way followJob() polls a track's. */
+async function followReingestJob() {
+  for (let attempt = 0; attempt < MAX_POLLS; attempt += 1) {
+    await new Promise((resolve) => setTimeout(resolve, POLL_INTERVAL_MS));
+
+    let job;
+    try {
+      job = await reingestJob();
+    } catch (error) {
+      console.error("Could not read the re-ingest job", error);
+      continue;
+    }
+
+    if (job.state !== "running") {
+      reingestBtn.disabled = false;
+      reingestBtn.textContent = "Re-ingest knowledge base";
+      if (job.state === "succeeded") {
+        showBanner(job.message || "The knowledge base was re-ingested.", "warn");
+      } else {
+        showBanner(job.message || "Re-ingest failed.", "error");
+      }
+      return;
+    }
+  }
+
+  reingestBtn.disabled = false;
+  reingestBtn.textContent = "Re-ingest knowledge base";
+  showBanner("Still processing after several minutes. Reload to check again.", "error");
+}
+
+async function startReingest() {
+  hideBanner();
+  reingestBtn.disabled = true;
+  reingestBtn.textContent = "Re-ingesting…";
+
+  try {
+    await reingestKnowledgeBase();
+  } catch (error) {
+    const message =
+      error instanceof ApiError ? error.message : "Could not start the re-ingest.";
+    if (!(error instanceof ApiError)) console.error(error);
+    reingestBtn.disabled = false;
+    reingestBtn.textContent = "Re-ingest knowledge base";
+    showBanner(message, "error");
+    return;
+  }
+
+  await followReingestJob();
+}
+
+reingestBtn.addEventListener("click", startReingest);
 
 // --- Boot ------------------------------------------------------------------
 

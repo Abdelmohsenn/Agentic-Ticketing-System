@@ -235,6 +235,9 @@ async def _process_upload(track_id: int, editor: str) -> None:
 class UpdateTrackName(BaseModel):
     name: str = Field(min_length=1, description="The track's new name.")
 
+class DeleteTrack(BaseModel):
+    name: str = Field(min_length=1, description="The track's new name.")
+
 
 class AddTrack(BaseModel):
     name: str = Field(min_length=1, description="The new track's name.")
@@ -283,35 +286,86 @@ def update_track_name(track_id: int, payload: UpdateTrackName, request: Request)
     }
 
 
-@router.delete("/{track_id}/delete_track", status_code=501)
+@router.delete("/{track_id}/delete_track")
 def delete_track(track_id: int, request: Request) -> dict:
-    """Remove a track. NOT IMPLEMENTED.
+    """Remove a track from the knowledge base.
 
+    No request body: DELETE says everything, and requiring one would make the
+    call fail for any client that follows the convention of sending none.
+
+    The tracks that remain keep their Track_IDs, so this leaves a gap in the
+    numbering rather than shifting everything down. Uploaded documents are
+    named after the ID, so a shift would leave track_19.pdf describing what
+    used to be track 20.
     """
     _require_known_track(track_id)
+
+    try:
+        summary = kb_writer.delete_track(track_id)
+    except kb_writer.TrackNotFoundError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except kb_writer.KbError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    # The uploaded brochure describes a track that no longer exists, and the ID
+    # it is named after is now free for nothing. Leaving it would show the next
+    # reader a document for a deleted track.
+    removed_document = track_documents.remove(track_id)
+
+    logger.info(
+        "Track %s (%s / %s) deleted by %s; backup %s",
+        track_id,
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+        summary["backup"],
+    )
+
     return {
-        "status": "not_implemented",
-        "track_id": track_id,
-        "detail": (
-            "Deleting a track is not available yet. Track_ID is positional, so "
-            "removing one either leaves a gap or shifts the tracks after it, "
-            "and a shift would repoint uploaded documents at the wrong tracks."
+        "status": "deleted",
+        **summary,
+        "document_removed": removed_document,
+        "applies": (
+            "Kindly know that the assistant keeps answering about this track "
+            "until the knowledge base is re-ingested."
         ),
     }
 
 
-@router.post("/add_track", status_code=501)
+@router.post("/add_track", status_code=201)
 def add_track(payload: AddTrack, request: Request) -> dict:
-    """Add a track. NOT IMPLEMENTED.
+    """Add a track to the knowledge base.
+
+    The new track starts empty -- it has a name, a scope and an id, and no
+    sections until a document is uploaded for it. Its id is allocated by
+    kb_writer rather than sent by the caller, so two adds cannot claim the
+    same number.
+
+    201, because this creates something. The response carries the new
+    track_id, which is what the caller needs to upload a document for it.
     """
+    try:
+        summary = kb_writer.add_track(payload.category, payload.name)
+    except kb_writer.KbError as exc:
+        # A name already used in that scope, an empty field, or an invariant
+        # refusing the write -- all the caller's to fix.
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+
+    logger.info(
+        "Track %s (%s / %s) added by %s",
+        summary["track_id"],
+        summary["category"],
+        summary["track"],
+        _admin_email(request),
+    )
+
     return {
-        "status": "not_implemented",
-        "requested_name": payload.name,
-        "requested_category": payload.category,
-        "detail": (
-            "Adding a track is not available yet. It needs the next free "
-            "Track_ID, an existing scope to sit under, and the knowledge "
-            "base's expected track count to move with it."
+        "status": "added",
+        **summary,
+        "applies": (
+            "Kindly know that the assistant knows nothing about this track "
+            "until a document is uploaded for it and the knowledge base is "
+            "re-ingested."
         ),
     }
 

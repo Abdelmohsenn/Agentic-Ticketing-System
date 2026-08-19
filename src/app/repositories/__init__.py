@@ -21,10 +21,18 @@ own, so nothing outside tests may write to it. `create_user`, `update_user` and
 `delete_user` still exist for fixtures and are not to be called from `src/`.
 
 Tickets are not here. Zoho Desk owns them outright now, and they are read back
-over its API by `app.ticketing.zoho`.
+over its API by `app.ticketing.zoho`. `ticket_events` is not an exception to
+that: it records that we *created* a ticket, never what the ticket says now.
 """
 
-from app.repositories import admin_users, inquiries, otp, user_summaries, users
+from app.repositories import (
+    admin_users,
+    inquiries,
+    otp,
+    ticket_events,
+    user_summaries,
+    users,
+)
 from app.repositories.errors import (
     AdminUserNotFoundError,
     DuplicateAdminUserError,
@@ -46,6 +54,7 @@ __all__ = [
     "admin_users",
     "inquiries",
     "otp",
+    "ticket_events",
     "user_summaries",
     "users",
 ]

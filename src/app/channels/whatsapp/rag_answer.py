@@ -11,4 +11,4 @@ _assistant = ITI_Assistant()
 
 
 async def answer_question(question: str, session_id: str) -> str:
-    return await _assistant.answer(question, session_id=session_id)
+    return await _assistant.answer(question, session_id=session_id, channel="whatsapp")

@@ -68,7 +68,9 @@ async def messenger_webhook(request: Request):
             logger.info("Incoming Messenger message from %s: %s", sender_id, message_text)
 
             try:
-                reply_text = await assistant.answer(message_text, session_id=sender_id)
+                reply_text = await assistant.answer(
+                    message_text, session_id=sender_id, channel="messenger"
+                )
             except Exception:
                 logger.exception("Messenger agent invocation failed")
                 reply_text = "Sorry, I could not process that message right now."

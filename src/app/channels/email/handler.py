@@ -291,7 +291,7 @@ class EmailService:
                     subject=mail_item.get("subject", ""),
                 )
             else:
-                answer = await assistant.answer(question, session_id=session_id)
+                answer = await assistant.answer(question, session_id=session_id, channel="email")
         except Exception:
             logger.exception("Assistant failed for session %s", session_id)
             answer = ERROR_REPLY

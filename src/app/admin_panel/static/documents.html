@@ -17,6 +17,7 @@
     <nav class="page-switch" aria-label="Sections">
       <a href="/">Institute information</a>
       <a href="/documents" aria-current="page">Knowledge documents</a>
+      <a href="/analytics">Chat analytics</a>
     </nav>
 
     <div class="topbar-actions">
@@ -31,6 +32,9 @@
   <div class="page-head">
     <h2>Offered Tracks</h2>
     <p>The following tracks are available through the program.</p>
+    <button type="button" id="reingest-btn" class="btn btn-quiet">
+      Re-ingest knowledge base
+    </button>
   </div>
 
   <p id="banner" class="banner" role="status" aria-live="polite" hidden></p>
@@ -63,6 +67,18 @@
     </h3>
     <div class="scope-body" data-scope-body hidden>
       <ul class="track-grid" data-tracks></ul>
+
+      <!--
+        One per scope rather than one for the page: the scope a new track
+        belongs to is then the one you opened to add it, so there is no second
+        field to fill in and no way to file it under the wrong heading.
+      -->
+      <form class="track-add" data-add-form>
+        <input type="text" class="track-add-name" data-add-name
+               placeholder="Add a track to this scope" aria-label="New track name"
+               autocomplete="off" required>
+        <button type="submit" class="btn btn-quiet" data-add-submit>Add</button>
+      </form>
     </div>
   </section>
 </template>
@@ -73,7 +89,33 @@
 
     <div class="track-main">
       <span class="track-name" data-track-name></span>
-      <!-- <span class="track-id" data-track-id></span> -->
+
+      <!--
+        Renaming happens in place: the button swaps the name for this input
+        rather than opening a dialog, so the track stays in its row and in
+        context with the rest of the list.
+      -->
+      <input type="text" class="track-rename" data-track-rename hidden
+             aria-label="Track name">
+
+      <button type="button" class="track-edit" data-track-edit
+              title="Rename this track" aria-label="Rename this track">
+        <!-- A pencil, drawn inline so the page stays self-contained. -->
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+          <path fill="currentColor"
+                d="M11.5 1.5a1.7 1.7 0 0 1 2.4 2.4l-.8.8-2.4-2.4.8-.8ZM9.8 3.2l2.4 2.4-6.7 6.7-3 .6.6-3 6.7-6.7Z"/>
+        </svg>
+      </button>
+
+      <button type="button" class="track-edit track-delete" data-track-delete
+              title="Delete this track" aria-label="Delete this track">
+        <!-- A waste bin. -->
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true" focusable="false">
+          <path fill="currentColor"
+                d="M6.5 1h3a.5.5 0 0 1 .5.5V2h3a.5.5 0 0 1 0 1h-.55l-.6 9.1A1.5 1.5 0 0 1 10.35 14h-4.7a1.5 1.5 0 0 1-1.5-1.4L3.55 3H3a.5.5 0 0 1 0-1h3v-.5a.5.5 0 0 1 .5-.5Zm-.1 4a.4.4 0 0 0-.4.42l.3 6a.4.4 0 0 0 .8-.04l-.3-6A.4.4 0 0 0 6.4 5Zm3.2 0a.4.4 0 0 0-.4.38l-.3 6a.4.4 0 0 0 .8.04l.3-6A.4.4 0 0 0 9.6 5Z"/>
+        </svg>
+      </button>
+
       <span class="track-doc" data-track-doc></span>
     </div>
 

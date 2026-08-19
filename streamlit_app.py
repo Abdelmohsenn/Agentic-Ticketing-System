@@ -319,7 +319,11 @@ if prompt := st.chat_input("Ask something, or paste an OTP code"):
             # stdout, so the panel was silently empty from the day it was added.
             assistant = get_assistant()
             try:
-                reply = run(assistant.answer(prompt, session_id=st.session_state.thread_id))
+                reply = run(
+                    assistant.answer(
+                        prompt, session_id=st.session_state.thread_id, channel="web"
+                    )
+                )
             except Exception as exc:
                 reply = f"**{type(exc).__name__}**: {exc}"
 
