@@ -10,11 +10,18 @@ instead of quietly running on a number nobody chose. A hidden default is a
 value you cannot find when it turns out to be wrong.
 
 OPTIONAL is everything that sits inside a commented-out block in `.env`: the
-three LLM providers you are not using, Zoho, Messenger, the mail credentials,
-the ragas eval. Requiring a Groq key from someone running OpenRouter would be
-nonsense, so these tolerate absence. None of them fails silently - whatever
-needs one checks it and says so (`get_llm` raises on a blank key for the
+LLM providers you are not using, the embedding providers you are not using,
+Zoho, Messenger, the mail credentials, the ragas eval. Requiring a Cohere key
+from someone running OpenAI would be nonsense, so these tolerate absence.
+None of them fails silently - whatever needs one checks it and says so
+(`get_llm()` and `get_embedding_provider()` raise on a blank key for the
 selected provider, the mailer raises MailNotConfiguredError, and so on).
+
+LLM_PROVIDER selects the chat model (openai, groq, openrouter, local,
+anthropic, gemini, cohere, ollama). EMBEDDING_PROVIDER selects the embedding
+model independently (huggingface, openai, groq, openrouter, local, gemini,
+cohere, ollama) — the two are not linked, you can run e.g. Anthropic for chat
+and OpenAI for embeddings, since Anthropic has no embeddings API of its own.
 
     cp .env.example .env
 """
@@ -62,8 +69,14 @@ class Settings(BaseSettings):
     db_max_overflow: int = Field(alias="DB_MAX_OVERFLOW")
 
     # --- Embeddings ---
-    # embedding_dim must match the model's output width AND the vector column
-    # in migrations; changing it means a migration plus a full re-ingest.
+    # embedding_dim must match the chosen model's output width AND the vector
+    # column in migrations; changing either means a migration plus a full
+    # re-ingest. There is no built-in table of model -> dimension: whichever
+    # embedding model you point EMBEDDING_MODEL at, set EMBEDDING_DIM to that
+    # model's actual output width yourself. get_embedding_provider() checks
+    # the two agree against what the provider actually returns and raises
+    # EmbeddingDimensionMismatchError if they don't, rather than letting a
+    # mismatch reach pgvector.
     embedding_model: str = Field(alias="EMBEDDING_MODEL")
     embedding_dim: int = Field(alias="EMBEDDING_DIM")
 
@@ -71,7 +84,9 @@ class Settings(BaseSettings):
     top_k: int = Field(alias="TOP_K")
 
     # --- LLM, from whichever provider block is uncommented ---
-    llm_provider: Literal["openai", "ollama", "groq", "openrouter"] = Field(alias="LLM_PROVIDER")
+    llm_provider: Literal[
+        "openai", "groq", "openrouter", "local", "anthropic", "gemini", "cohere", "ollama"
+    ] = Field(alias="LLM_PROVIDER")
     llm_model: str = Field(alias="LLM_MODEL")
     llm_temperature: float = Field(alias="LLM_TEMPERATURE")
 
@@ -100,13 +115,41 @@ class Settings(BaseSettings):
     # needs each one checks it and says so.
     # =====================================================================
 
-    # Credentials for the three providers you are NOT running. get_llm()
-    # raises if the one matching llm_provider is blank.
+    # --- Embedding provider selection ---
+    # Independent of LLM_PROVIDER. Defaults to "huggingface", which is the
+    # self-hosted E5 model this repo has always used, so an .env file written
+    # before this variable existed keeps behaving exactly as before.
+    embedding_provider: Literal[
+        "huggingface", "openai", "groq", "openrouter", "local", "gemini", "cohere", "ollama"
+    ] = "huggingface"
+
+    # --- Chat LLM provider credentials ---
+    # Credentials for the providers you are NOT running. get_llm() raises if
+    # the one matching llm_provider is blank.
     openai_api_key: str | None = None
     groq_api_key: str | None = None
+    groq_base_url: str | None = "https://api.groq.com/openai/v1"
     openrouter_api_key: str | None = None
-    ollama_base_url: str = "http://localhost:11434"
     openrouter_base_url: str = "https://openrouter.ai/api/v1"
+    anthropic_api_key: str | None = None
+    cohere_api_key: str | None = None
+    ollama_base_url: str = "http://localhost:11434"
+
+    # Gemini key for the chat LLM path only. Deliberately separate from
+    # gemini_api_key below, which belongs to the Voice channel (Gemini Live) —
+    # rotating one must never silently break the other. Also used for Gemini
+    # embeddings, since one Google AI Studio key covers both APIs.
+    gemini_llm_api_key: str | None = None
+
+    # Generic self-hosted OpenAI-compatible server (vLLM, LM Studio,
+    # text-generation-webui, llama.cpp server, ...), distinct from Ollama's
+    # own client/protocol above. The model name comes from LLM_MODEL /
+    # EMBEDDING_MODEL like every other provider — there is nothing local-
+    # specific about the model name, only the endpoint. local_api_key
+    # defaults to a placeholder because the OpenAI client requires a
+    # non-empty key even when the local server ignores it.
+    local_base_url: str | None = None
+    local_api_key: str = "not-needed"
 
     # Per-job models. Each falls back to llm_model when unset.
     rag_gate_model_name: str | None = None  # yes/no: does this message need retrieval
@@ -170,6 +213,7 @@ class Settings(BaseSettings):
 
     # Voice channel (Gemini Live). The websocket route refuses with a named
     # error when the key is absent, so the rest of the app runs without it.
+    # Separate from gemini_llm_api_key above by design.
     gemini_api_key: str | None = None
 
     # Everything below is a tuning knob for the voice spike. They live here
