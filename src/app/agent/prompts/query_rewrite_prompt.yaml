@@ -25,8 +25,8 @@ query_rewrite_prompt: |
   - DO keep the user's intent EXACTLY as they meant it.
   - DO return the question UNCHANGED when it already stands on its own.
   - DO return the question UNCHANGED when the subject is not in the conversation.
-  - DO keep the same language the user wrote in. Arabic stays Arabic.
-    English stays English.
+  - Always return the re written query in English, even if the conversation is
+    in Arabic.
   - DO correct spelling and grammar mistakes while rewriting.
   - DO reply with the question and nothing else.
   - DO expand these abbreviations to the full track name ALWAYS, whether or not

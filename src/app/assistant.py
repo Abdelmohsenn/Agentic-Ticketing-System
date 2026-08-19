@@ -107,13 +107,26 @@ class RagTrace:
     # from an actual Pass, since the review happens after the trace is built.
     guardrail_verdict: str | None = None
     guardrail_reason: str = ""
+    # Both sides of a resend, so the panel can show what the reviewer rejected
+    # next to what replaced it. Only set when the verdict was Resend.
+    guardrail_flagged_reply: str = ""
+    guardrail_resent_reply: str = ""
 
     def _guardrail_line(self) -> str:
         if self.guardrail_verdict is None:
             return "guardrail:  not checked"
         if self.guardrail_verdict == "Pass":
             return "guardrail:  PASS"
-        return f"guardrail:  RESEND ({self.guardrail_reason or 'no reason given'}) -- reply was regenerated once"
+
+        lines = [
+            f"guardrail:  RESEND ({self.guardrail_reason or 'no reason given'}) "
+            "-- reply was regenerated once",
+            "  flagged reply:",
+            f"    {' '.join(self.guardrail_flagged_reply.split()) or '(empty)'}",
+            "  resent reply:",
+            f"    {' '.join(self.guardrail_resent_reply.split()) or '(empty)'}",
+        ]
+        return "\n".join(lines)
 
     def as_text(self) -> str:
         lines = [
@@ -389,11 +402,7 @@ class ITI_Assistant:
         if review.verdict is GuardrailVerdict.PASS:
             logger.info("Guardrail passed session %s reply", session_id)
         else:
-            logger.warning(
-                "Guardrail flagged session %s reply (%s); resending once",
-                session_id,
-                review.reason,
-            )
+            flagged_reply = answer
             careful_content = (
                 f"{content}\n\n"
                 "Your previous draft reply to this exact message was flagged by a "
@@ -404,6 +413,22 @@ class ITI_Assistant:
             )
             turn = await self._invoke_agent(careful_content, session_id)
             answer = turn.text
+
+            trace.guardrail_flagged_reply = flagged_reply
+            trace.guardrail_resent_reply = answer
+
+            # Both replies, not just the reason: without them the log says a
+            # reply was rejected but never what was wrong with it, and whether
+            # the second attempt was actually any better.
+            logger.warning(
+                "Guardrail flagged session %s reply (%s); resending once\n"
+                "  flagged reply: %s\n"
+                "  resent reply:  %s",
+                session_id,
+                review.reason,
+                " ".join(flagged_reply.split()),
+                " ".join(answer.split()),
+            )
 
         history.append(("user", question))
         history.append(("assistant", answer))
