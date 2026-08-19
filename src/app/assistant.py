@@ -452,10 +452,11 @@ class ITI_Assistant:
     ) -> str:
         """Answer one incoming email using pgvector context and the mail flow prompt.
 
-        Every row this writes is logged as an inquiry. The RAG gate runs here
-        just as it does on the web, so `chunks_found` is the retrieved count
-        when the gate opened and None when it did not, which is the same
-        distinction `answer` records.
+        The RAG gate runs here just as it does on the web, and it decides both
+        things it decides there: whether to retrieve, and whether the turn is
+        logged at all. `chunks_found` is the retrieved count when the gate
+        opened and None when it did not, which is the same distinction `answer`
+        records.
         """
         history = self._history[session_id]
 
@@ -514,7 +515,11 @@ class ITI_Assistant:
             question=question,
             answer=answer,
             channel="email",
-            is_inquiry=True,
+            # The same rule as the web path, from the same gate. This used to be
+            # a hardcoded True on the assumption that nobody writes an email for
+            # no reason, which is wrong: "thanks, that worked" is a whole email
+            # and it is not an inquiry.
+            is_inquiry=trace.gate or bool(turn.tools_used),
             chunks_found=len(trace.chunks) if trace.gate else None,
             escalated=turn.escalated,
             tools_used=turn.tools_used or None,
