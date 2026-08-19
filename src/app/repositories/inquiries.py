@@ -10,11 +10,16 @@ caller as-is rather than be dressed up.
 
 Same contract as the other repositories: session first, flush never commit.
 
-On the counts below: `is_inquiry` is a tri-state and every aggregate treats it
-as one. TRUE is a real question, FALSE is a greeting, and NULL is a turn nothing
-classified (the voice agent has no RAG gate). NULL is never quietly folded into
-either side -- `count_unclassified` exists so the page can show it, because a
-denominator that silently drops rows is worse than one that admits it.
+On the counts below: `is_inquiry` is a tri-state and every aggregate still
+treats it as one, but only TRUE is written any more. `app.agent.inquiry_log`
+drops a turn that is not a real question before it reaches this module, so
+FALSE and NULL rows are history: greetings written before the filter existed,
+and voice turns from when that channel could not classify itself.
+
+That makes `count_exchanges` and `count_inquiries` equal over new data, and
+`count_unclassified` zero. They are kept because the old rows are still there
+and still have to be countable, and because a page that reported a total it
+could not back up would be worse than one that shows two numbers that agree.
 """
 
 from __future__ import annotations
@@ -48,10 +53,10 @@ async def log_inquiry(
 ) -> InquiryTable:
     """Record one question and the answer we gave for it.
 
-    Everything after `answer` is what the turn observed about itself. All of it
-    defaults to "unknown" so a caller that cannot supply it -- the voice agent,
-    which never runs the gate -- writes a row that is honestly unclassified
-    rather than one that guesses.
+    Everything after `answer` is what the turn observed about itself, and it
+    still defaults to "unknown" so this stays writable by hand and by tests.
+    The live path never leans on those defaults: `app.agent.inquiry_log` will
+    not call this at all unless the channel classified the turn as an inquiry.
     """
     row = InquiryTable(
         thread_id=thread_id,
@@ -174,7 +179,11 @@ async def _count_where(session, *conditions, since: datetime | None) -> int:
 
 
 async def count_exchanges(session, *, since: datetime | None = None) -> int:
-    """Every logged turn, greetings included."""
+    """Every logged turn.
+
+    This used to mean "greetings included" and no longer does: greetings are
+    not logged. Over rows written since the filter it equals `count_inquiries`.
+    """
     return await _count_where(session, since=since)
 
 
