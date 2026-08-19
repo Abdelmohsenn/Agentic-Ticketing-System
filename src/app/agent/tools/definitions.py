@@ -40,6 +40,7 @@ from app.agent.tools.normalizer import (
     normalize_phone,
     normalize_program_name,
 )
+from app.agent.tools.session import end_chat_session_tool
 from app.agent.tools.verification import (
     request_otp_tool,
     sender_email_from,
@@ -984,6 +985,7 @@ get_my_tickets_tool = StructuredTool.from_function(
 tools = [
     check_national_id_tool,
     create_ticket_tool,
+    end_chat_session_tool,
     get_my_tickets_tool,
     request_otp_tool,
     verify_otp_tool,
