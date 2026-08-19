@@ -48,7 +48,7 @@ def load_system_prompt() -> str:
     # state of a fresh checkout, so it is not an error.
     from app.admin_panel.schemas import ITIInfo, render_info
 
-    raw = _load_info()
+    raw = load_info()
     if not isinstance(raw, dict):
         raise ValueError(f"{INFO_YAML_PATH.name} 'iti_info' must be a mapping of fields.")
 
@@ -89,8 +89,13 @@ def _load_guardrails() -> str:
     return guardrails
 
 
-def _load_info() -> dict:
-    """The ITI facts, from their own file."""
+def load_info() -> dict:
+    """The ITI facts, from their own file.
+
+    Public, and deliberately not cached. The admin panel writes this file while
+    the app is running, so a caller who rings after someone corrects the phone
+    number should hear the corrected one without a restart.
+    """
     if not INFO_YAML_PATH.exists():
         return {}
 
