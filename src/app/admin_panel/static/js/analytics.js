@@ -46,6 +46,28 @@ const TICKET_COLOR = "#2b6cb0";
 
 const PAGE_SIZE = 50;
 
+// How each channel is spelled for a reader. The stored values are lowercase
+// identifiers written by application code, and "whatsapp" in a table of proper
+// nouns reads as a typo.
+//
+// A lookup with a fallback rather than a capitalise() helper: "WhatsApp" has a
+// capital in the middle, and any rule general enough to get that right would
+// also mangle the next channel someone adds. An unrecognised name is shown
+// exactly as stored, which is the honest thing to do with a value that came out
+// of the database.
+const CHANNEL_LABELS = {
+  web: "Web",
+  whatsapp: "WhatsApp",
+  messenger: "Messenger",
+  email: "Email",
+  voice: "Voice",
+  unknown: "Unknown",
+};
+
+function channelLabel(name) {
+  return CHANNEL_LABELS[name] || name;
+}
+
 // One page's worth of filter state. Kept here rather than read out of the DOM
 // at fetch time so that a half-typed search box cannot change what "Next" asks
 // for mid-page.
@@ -110,14 +132,29 @@ function percent(part, whole) {
 // --- Stats -----------------------------------------------------------------
 
 function renderStats(data) {
+  setNumber("stat-messages", data.messages);
   setNumber("stat-inquiries", data.inquiries);
+  setNumber("stat-other", data.other_messages);
   setNumber("stat-tickets", data.tickets);
   setNumber("stat-answered", data.answered_estimated);
 
-  const greetings = data.total_exchanges - data.inquiries - data.unclassified;
+  // Messages is the only total here, and the two tables behind it are added
+  // together to get it. Saying so under the number stops it being read as
+  // "questions", which is the card immediately next to it.
+  setNote("stat-messages-note", "every turn on every channel");
+
+  const inquiryShare = percent(data.inquiries, data.messages);
   setNote(
     "stat-inquiries-note",
-    `of ${data.total_exchanges.toLocaleString()} messages · ${greetings.toLocaleString()} were small talk`,
+    inquiryShare === null ? "no traffic in this period" : `${inquiryShare}% of all messages needed the knowledge base`,
+  );
+
+  // Broken into its two halves. They are measured differently -- the ticket
+  // flow is stored rows, the greetings are a tally with no text -- and a reader
+  // deciding whether to trust the split should be able to see it.
+  setNote(
+    "stat-other-note",
+    `${data.ticket_turns.toLocaleString()} ticket flow · ${data.smalltalk.toLocaleString()} greetings`,
   );
 
   // Conversations as well as tickets: one conversation filing three tickets
@@ -132,29 +169,74 @@ function renderStats(data) {
   const share = percent(data.answered_estimated, data.inquiries);
   setNote(
     "stat-answered-note",
-    share === null ? "no inquiries in this period" : `${share}% of inquiries · ${data.escalated.toLocaleString()} became tickets`,
+    share === null ? "no inquiries in this period" : `${share}% of inquiries · ${data.tickets.toLocaleString()} became tickets`,
   );
 
-  // Said out loud rather than folded into the totals. The voice agent talks to
-  // Gemini Live directly and never runs the RAG gate, so its turns are
-  // classified by nothing, and counting them either way would be a guess
-  // presented as a number.
+  // Said out loud rather than folded into the totals. These are rows written
+  // before the channels classified their own turns; they are counted in
+  // "other messages" for want of anywhere honest to put them, and the page says
+  // so rather than letting them pass as ticket-flow turns.
   if (data.unclassified > 0) {
     coverageNote.hidden = false;
     coverageNote.textContent =
-      `${data.unclassified.toLocaleString()} exchange${data.unclassified === 1 ? " is" : "s are"} not classified ` +
-      `and count towards neither figure — the voice channel has no inquiry classifier.`;
+      `${data.unclassified.toLocaleString()} exchange${data.unclassified === 1 ? " was" : "s were"} never classified ` +
+      `and count under "other messages" rather than as inquiries.`;
   } else {
     coverageNote.hidden = true;
   }
 
+  // The label is for reading, the value is the API filter and must stay the
+  // raw stored name. Every known channel is listed even at zero, so the filter
+  // shows the same options whatever the period holds.
   const channels = data.channels || [];
   const current = msgChannel.value;
   msgChannel.replaceChildren(new Option("All channels", ""));
   for (const row of channels) {
-    msgChannel.append(new Option(`${row.channel} (${row.count.toLocaleString()})`, row.channel));
+    const label = `${channelLabel(row.channel)} (${row.messages.toLocaleString()})`;
+    msgChannel.append(new Option(label, row.channel));
   }
   msgChannel.value = current;
+
+  renderChannels(channels);
+}
+
+/**
+ * The same four numbers as the cards, split by where the traffic arrived.
+ *
+ * Channel names come from the database and are written with textContent like
+ * everything else on this page, even though today they are one of five fixed
+ * strings set in application code.
+ */
+function renderChannels(channels) {
+  const body = document.getElementById("channel-rows");
+  body.replaceChildren();
+
+  if (channels.length === 0) {
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 5;
+    td.className = "table-empty";
+    td.textContent = "No traffic on any channel in this period.";
+    tr.append(td);
+    body.append(tr);
+    return;
+  }
+
+  for (const row of channels) {
+    const tr = document.createElement("tr");
+    // Dimmed rather than hidden when a channel carried nothing. A surface that
+    // is live but silent and one that was never wired up look identical if the
+    // row simply is not drawn, and they need very different responses.
+    if (row.messages === 0) tr.dataset.quiet = "true";
+
+    const cells = [channelLabel(row.channel), row.messages, row.inquiries, row.other, row.tickets];
+    for (const value of cells) {
+      const td = document.createElement("td");
+      td.textContent = typeof value === "number" ? value.toLocaleString() : value;
+      tr.append(td);
+    }
+    body.append(tr);
+  }
 }
 
 function renderCharts(daily) {
@@ -175,7 +257,7 @@ function renderCharts(daily) {
   body.replaceChildren();
   for (const row of daily) {
     const tr = document.createElement("tr");
-    for (const value of [row.day, row.exchanges, row.inquiries, row.tickets]) {
+    for (const value of [row.day, row.messages, row.inquiries, row.other, row.tickets]) {
       const td = document.createElement("td");
       td.textContent = typeof value === "number" ? value.toLocaleString() : value;
       tr.append(td);
@@ -195,7 +277,10 @@ function renderCharts(daily) {
 function outcomeOf(row) {
   if (row.escalated) return { text: "Ticket opened", tone: "warn" };
   if (row.is_inquiry === null) return { text: "Not classified", tone: "muted" };
-  if (row.is_inquiry === false) return { text: "Small talk", tone: "muted" };
+  // Not "small talk". Greetings never reach this table at all, so a stored turn
+  // that needed no knowledge base is the ticket flow: an ID, a phone number, a
+  // confirmation.
+  if (row.is_inquiry === false) return { text: "Ticket flow", tone: "muted" };
   if (row.chunks_found === null) return { text: "No lookup", tone: "muted" };
   if (row.chunks_found === 0) return { text: "Nothing retrieved", tone: "error" };
   return { text: "Answered", tone: "ok" };
@@ -226,7 +311,7 @@ function renderMessages(payload) {
     question.addEventListener("click", () => openThread(row.thread_id));
 
     tr.querySelector("[data-answer]").textContent = truncate(row.answer, 110);
-    tr.querySelector("[data-channel]").textContent = row.channel || "unknown";
+    tr.querySelector("[data-channel]").textContent = channelLabel(row.channel || "unknown");
 
     const outcome = outcomeOf(row);
     const cell = tr.querySelector("[data-outcome]");
@@ -281,10 +366,13 @@ async function openThread(threadId) {
     return;
   }
 
-  const tickets = data.tickets.length;
+  // A count now, not a list of ticket records. The ticket ids lived in
+  // `ticket_events`, which is gone; the turns that opened them are in the
+  // transcript below, chipped "Ticket opened".
+  const tickets = data.tickets;
   threadMeta.textContent =
     `${threadId} · ${data.count} exchange${data.count === 1 ? "" : "s"}` +
-    (tickets ? ` · ${tickets} ticket${tickets === 1 ? "" : "s"}: ${data.tickets.map((t) => t.ticket_number || t.zoho_ticket_id).join(", ")}` : "");
+    (tickets ? ` · ${tickets} ticket${tickets === 1 ? "" : "s"} opened` : "");
 
   threadBody.replaceChildren();
   for (const row of data.items) {

@@ -1,8 +1,9 @@
 """Inquiry repository.
 
-One row per question the bot answered. This is an audit log for IT support to
-review how well retrieval is doing, plus the numbers behind the admin analytics
-page. It is not part of any live flow, so nothing here reads a single row by id.
+One row per turn worth keeping the words of. This is an audit log for IT support
+to review how well retrieval is doing, the transcript `app.summarizer` reads
+back, and most of the numbers behind the admin analytics page. It is not part of
+any live flow, so nothing here reads a single row by id.
 
 There is no foreign key to check, so no savepoint and no domain errors: the only
 way a write here fails is a genuinely broken database, and that should reach the
@@ -10,16 +11,24 @@ caller as-is rather than be dressed up.
 
 Same contract as the other repositories: session first, flush never commit.
 
-On the counts below: `is_inquiry` is a tri-state and every aggregate still
-treats it as one, but only TRUE is written any more. `app.agent.inquiry_log`
-drops a turn that is not a real question before it reaches this module, so
-FALSE and NULL rows are history: greetings written before the filter existed,
-and voice turns from when that channel could not classify itself.
+WHAT IS AND IS NOT IN HERE
 
-That makes `count_exchanges` and `count_inquiries` equal over new data, and
-`count_unclassified` zero. They are kept because the old rows are still there
-and still have to be countable, and because a page that reported a total it
-could not back up would be worse than one that shows two numbers that agree.
+Not every turn. `app.agent.inquiry_log` stores a turn that needed the knowledge
+base or that ran a tool, and counts everything else in `smalltalk_counts`
+without keeping a word of it. So a total drawn from this table alone is the
+number of turns that carried something, never the number of messages that
+arrived -- the page has to add the greeting tally to get that.
+
+`is_inquiry` is what the turn needed, not why the row exists:
+
+* TRUE  -- the knowledge base was searched for it
+* FALSE -- the ticket flow. A national ID, a phone number, a confirmation
+* NULL  -- nothing classified it. Old rows, and any channel that cannot say
+
+That is a narrower meaning than it used to carry, and it is the whole point:
+FALSE now means a real turn that is not an inquiry, rather than a greeting, so
+`count_inquiries` and `count_ticket_turns` finally partition the table instead
+of overlapping.
 """
 
 from __future__ import annotations
@@ -178,17 +187,19 @@ async def _count_where(session, *conditions, since: datetime | None) -> int:
     return (await session.execute(stmt)).scalar_one()
 
 
-async def count_exchanges(session, *, since: datetime | None = None) -> int:
-    """Every logged turn.
+async def count_stored(session, *, since: datetime | None = None) -> int:
+    """Every row in the table.
 
-    This used to mean "greetings included" and no longer does: greetings are
-    not logged. Over rows written since the filter it equals `count_inquiries`.
+    NOT the number of messages the bot handled. Greetings never reach this
+    table, so the analytics page adds `smalltalk.count` to this to get a real
+    total. Named for what it measures so a future caller does not mistake it
+    for one.
     """
     return await _count_where(session, since=since)
 
 
 async def count_inquiries(session, *, since: datetime | None = None) -> int:
-    """Turns that carried a real question.
+    """Turns that needed the knowledge base.
 
     `is_(True)` rather than a truthiness test, so NULL rows are excluded rather
     than swept in as false-y.
@@ -196,14 +207,50 @@ async def count_inquiries(session, *, since: datetime | None = None) -> int:
     return await _count_where(session, InquiryTable.is_inquiry.is_(True), since=since)
 
 
+async def count_ticket_turns(session, *, since: datetime | None = None) -> int:
+    """Stored turns that did not need the knowledge base: the ticket flow.
+
+    `is_(False)` and not "everything that is not TRUE", so an unclassified row
+    lands in neither this nor `count_inquiries` and has to be reported on its
+    own. Adding NULLs here would let a channel that forgot to classify itself
+    silently inflate the ticket-flow figure.
+    """
+    return await _count_where(session, InquiryTable.is_inquiry.is_(False), since=since)
+
+
 async def count_unclassified(session, *, since: datetime | None = None) -> int:
     """Turns nothing classified either way, so the page can admit to them."""
     return await _count_where(session, InquiryTable.is_inquiry.is_(None), since=since)
 
 
-async def count_escalated(session, *, since: datetime | None = None) -> int:
-    """Turns that opened a ticket."""
+async def count_tickets(session, *, since: datetime | None = None) -> int:
+    """How many tickets the agent opened.
+
+    This is the whole ticket count now. There was a `ticket_events` table doing
+    the same job from the other end, and it is gone: the flag is set on the same
+    turn, from `create_ticket`'s success prefix, so counting it here needs no
+    second table to keep in step. Zoho still owns what a ticket *is*.
+
+    Counts turns, not ticket ids. One turn opens at most one ticket, so the two
+    agree -- except for a ticket opened outside a logged turn, which is not
+    counted. `ticket_events` did not count those either.
+    """
     return await _count_where(session, InquiryTable.escalated.is_(True), since=since)
+
+
+async def count_ticket_threads(session, *, since: datetime | None = None) -> int:
+    """How many distinct conversations produced a ticket.
+
+    Lower than `count_tickets` whenever one conversation opened more than one,
+    which is the signal worth watching: the same person filing three tickets in
+    a row usually means the first one did not capture what they wanted.
+    """
+    stmt = select(func.count(func.distinct(InquiryTable.thread_id))).where(
+        InquiryTable.escalated.is_(True)
+    )
+    if since is not None:
+        stmt = stmt.where(InquiryTable.asked_at >= since)
+    return (await session.execute(stmt)).scalar_one()
 
 
 async def count_answered(session, *, since: datetime | None = None) -> int:
@@ -226,8 +273,13 @@ async def count_answered(session, *, since: datetime | None = None) -> int:
     )
 
 
-async def daily_counts(session, *, since: datetime) -> list[tuple[datetime, int, int]]:
-    """(day, exchanges, inquiries) per day since `since`, oldest first.
+async def daily_counts(session, *, since: datetime) -> list[tuple[datetime, int, int, int]]:
+    """(day, stored, inquiries, tickets) per day since `since`, oldest first.
+
+    Three counts out of one scan, using count(*) FILTER, rather than three
+    queries joined back together on the day. `stored` excludes greetings, which
+    are not in this table at all -- the caller folds in `smalltalk.daily_counts`
+    if it wants a real message total per day.
 
     Days with no traffic are absent rather than zero -- SQL cannot invent rows
     that were never written. The caller fills the gaps, because only it knows
@@ -237,22 +289,44 @@ async def daily_counts(session, *, since: datetime) -> list[tuple[datetime, int,
     stmt = (
         select(
             day,
-            func.count().label("exchanges"),
-            # count(*) FILTER (WHERE ...), so both numbers come out of one scan
-            # rather than two queries joined on the day.
+            func.count().label("stored"),
             func.count().filter(InquiryTable.is_inquiry.is_(True)).label("inquiries"),
+            func.count().filter(InquiryTable.escalated.is_(True)).label("tickets"),
         )
         .where(InquiryTable.asked_at >= since)
         .group_by(day)
         .order_by(day)
     )
-    return [(row.day, row.exchanges, row.inquiries) for row in (await session.execute(stmt))]
+    return [
+        (row.day, row.stored, row.inquiries, row.tickets) for row in (await session.execute(stmt))
+    ]
 
 
-async def channel_counts(session, *, since: datetime | None = None) -> list[tuple[str | None, int]]:
-    """How many exchanges arrived on each surface, busiest first."""
-    stmt = select(InquiryTable.channel, func.count().label("n")).group_by(InquiryTable.channel)
+async def channel_summary(
+    session, *, since: datetime | None = None
+) -> list[tuple[str | None, int, int, int]]:
+    """(channel, stored, inquiries, tickets) per surface, busiest first.
+
+    The per-channel table on the analytics page, in one query. A NULL channel is
+    returned as itself rather than dropped or renamed: rows written before the
+    column existed are still traffic, and hiding them would make the per-channel
+    figures fail to add up to the totals beside them.
+
+    `stored - inquiries` is the ticket flow on that channel *plus* anything
+    unclassified, which is why this does not return an "other" column ready
+    made. The greeting tally lives in another table and is joined in by the
+    caller.
+    """
+    stmt = select(
+        InquiryTable.channel,
+        func.count().label("stored"),
+        func.count().filter(InquiryTable.is_inquiry.is_(True)).label("inquiries"),
+        func.count().filter(InquiryTable.escalated.is_(True)).label("tickets"),
+    ).group_by(InquiryTable.channel)
     if since is not None:
         stmt = stmt.where(InquiryTable.asked_at >= since)
     stmt = stmt.order_by(func.count().desc())
-    return [(row.channel, row.n) for row in (await session.execute(stmt))]
+    return [
+        (row.channel, row.stored, row.inquiries, row.tickets)
+        for row in (await session.execute(stmt))
+    ]

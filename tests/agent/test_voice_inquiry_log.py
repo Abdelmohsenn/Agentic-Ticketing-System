@@ -6,10 +6,15 @@ retrieval" is something the session watched happen rather than something a
 second model has to guess at afterwards. That makes the classification cheaper
 and more truthful than the web path's, and it makes it testable without an LLM.
 
-The rule under test: a turn is an inquiry when it called a tool that was not
-`end_call`. Saying hello and saying goodbye touch nothing, so they never reach
-the table. Asking a question, filing a ticket, checking one, and asking for a
-human all do.
+The rule under test: a turn is an inquiry when it called the RAG tool, and only
+then. Filing a ticket or reading one back is the ticket flow -- a real
+interaction, stored with its transcript, but not a question the knowledge base
+answered, so it must not inflate the inquiry count on the analytics page.
+
+Storage is a separate decision and is not made here. `log_exchange` keeps any
+turn that ran a tool other than `end_call` and counts the rest as small talk;
+that split is asserted in `test_inquiry_log.py`. What this file pins down is
+what the session *says* about its own turn.
 
 These go through `_handle_tool_call` and `_log_turn` rather than asserting on
 the private counters, because the counters are an implementation detail and the
@@ -22,13 +27,17 @@ import pytest
 
 from app.channels.voice import session as session_mod
 from app.channels.voice.caller import Caller
+from app.channels.voice import tools as tools_mod
 from app.channels.voice.tools import ToolOutcome
 
 pytestmark = pytest.mark.asyncio
 
 RAG = session_mod.RAG_TOOL_NAME
 CREATE = session_mod.CREATE_TICKET_TOOL_NAME
-END_CALL = session_mod.END_CALL_TOOL_NAME
+# From the tool module, not the session. The session no longer names `end_call`
+# at all: the list of tools that do not earn a stored row moved into
+# `app.agent.inquiry_log`, so that one channel cannot keep its own copy.
+END_CALL = tools_mod.END_CALL_TOOL_NAME
 
 
 class _FakeWebSocket:
@@ -112,14 +121,14 @@ async def _call_tools(session, *calls: _Call) -> None:
 
 
 def assert_not_an_inquiry(row: dict) -> None:
-    """The turn was handed over, and handed over as small talk.
+    """The turn was handed over, and handed over as "did not need the KB".
 
     The session always calls `log_exchange` and says what the turn was;
-    `log_exchange` is what drops it. That split is deliberate -- the filter
-    lives in exactly one place, so no channel can quietly start writing
-    greetings -- so the contract here is the classification, not the absence of
-    a call. Asserting nothing was handed over would pass just as well if the
-    session stopped logging altogether.
+    `log_exchange` is what decides between a row and a tally. That split is
+    deliberate -- the rule lives in exactly one place, so no channel can quietly
+    start writing greetings -- so the contract here is the classification, not
+    the absence of a call. Asserting nothing was handed over would pass just as
+    well if the session stopped logging altogether.
     """
     assert row["is_inquiry"] is False
     assert row["channel"] == "voice"
@@ -234,6 +243,13 @@ async def test_a_turn_that_never_searched_reports_no_chunk_count_at_all(voice):
 
 
 async def test_a_ticket_that_really_opened_marks_the_turn_escalated(voice):
+    """Escalated, and NOT an inquiry.
+
+    Filing a ticket is the ticket flow, not a knowledge base question. The row
+    is still stored -- `log_exchange` keeps any turn that ran a tool -- but it
+    belongs on the other side of the inquiry count. Counting it as an inquiry is
+    what the old "any tool means a question" rule got wrong.
+    """
     voice.outcomes[CREATE] = ToolOutcome(
         result={"result": "Filed."}, telemetry={"refused": False, "total_ms": 900.0}
     )
@@ -243,8 +259,10 @@ async def test_a_ticket_that_really_opened_marks_the_turn_escalated(voice):
     await voice._log_turn()
 
     (row,) = voice.written
-    assert row["is_inquiry"] is True
+    assert row["is_inquiry"] is False
     assert row["escalated"] is True
+    # Still worth storing, which is what stops this being read as small talk.
+    assert row["tools_used"] == [CREATE]
 
 
 async def test_a_ticket_refused_at_the_identity_gate_is_logged_but_not_escalated(voice):
@@ -262,7 +280,7 @@ async def test_a_ticket_refused_at_the_identity_gate_is_logged_but_not_escalated
     await voice._log_turn()
 
     (row,) = voice.written
-    assert row["is_inquiry"] is True
+    assert row["is_inquiry"] is False
     assert row["escalated"] is False
     assert row["tools_used"] == [CREATE]
 
@@ -380,8 +398,8 @@ async def test_an_interrupted_turn_does_not_double_count_a_real_ticket(voice):
 async def test_a_turn_with_a_tool_but_no_transcript_is_not_logged(voice):
     """A dropped connection mid-turn. There is nothing to read back.
 
-    The session classifies it as an inquiry, because a search really did run.
-    What keeps it out of the table is the empty-transcript rule inside
+    The session still classifies it as an inquiry, because a search really did
+    run. What keeps it out of the table is the empty-transcript rule inside
     `log_exchange`, which is asserted in `test_inquiry_log.py`. Both halves are
     needed: this one proves the turn arrives empty rather than arriving with a
     half-transcript stitched together from the next turn.

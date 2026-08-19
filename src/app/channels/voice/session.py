@@ -32,7 +32,6 @@ from app.channels.voice.caller import Caller
 from app.channels.voice.prompt_loader import build_system_instruction
 from app.channels.voice.tools import (
     CREATE_TICKET_TOOL_NAME,
-    END_CALL_TOOL_NAME,
     FUNCTION_DECLARATIONS,
     RAG_TOOL_NAME,
     CallState,
@@ -41,13 +40,6 @@ from app.channels.voice.tools import (
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
-
-# Tools that do not make a turn worth logging. `end_call` is the caller saying
-# goodbye, which is the exact small talk the inquiry log exists to keep out; the
-# other four are all real interactions. Asking a question, filing a ticket,
-# checking one, and giving up and asking for a human are each something IT
-# support would want to read back.
-_NON_INQUIRY_TOOLS = frozenset({END_CALL_TOOL_NAME})
 
 
 class VoiceConfigError(RuntimeError):
@@ -494,17 +486,19 @@ class VoiceSession:
         transcript mid-sentence and carries its own leading spaces, so joining
         on a space would put gaps inside words.
 
-        Only turns that used a tool are written. On the text channels a gate
-        model decides that; here the tools are the evidence. The model answers
+        Every turn is handed over; `log_exchange` decides what becomes of it.
+        Tools are the evidence on this channel, because there is no gate model
+        here. The turns that ran one are stored with their transcript, and the
+        rest are counted as small talk and thrown away -- the model answers
         "hello" and "thanks for your help" out of its system instruction and
-        touches nothing, so a turn with no tool call is small talk by
-        construction. The one tool that does not count is `end_call`, which is
-        how goodbye reaches us.
+        touches nothing, so a turn with no tool call carries nothing to read.
+        `end_call` does not count as a tool for this purpose; it is how goodbye
+        reaches us.
 
         This misses a real question the model answered from its instruction
-        without searching. That is the price of watching instead of asking, and
-        it errs the way the log wants: it under-reports rather than filling the
-        table with greetings.
+        without searching, which is counted as a greeting. That is the price of
+        watching instead of asking, and it errs the way the log wants: it
+        under-reports rather than filling the table with greetings.
         """
         question = "".join(self._question_parts)
         answer = "".join(self._answer_parts)
@@ -531,7 +525,13 @@ class VoiceSession:
             question=question,
             answer=answer,
             channel="voice",
-            is_inquiry=bool(set(tools) - _NON_INQUIRY_TOOLS),
+            # The RAG tool specifically, not any tool. There is no gate on
+            # this channel, so calling the knowledge base IS the evidence that
+            # the caller asked something it could answer. Filing a ticket or
+            # reading one back is the ticket flow, which still reaches the
+            # table -- `log_exchange` stores a turn that ran any tool -- but is
+            # not an inquiry and must not inflate that count.
+            is_inquiry=RAG_TOOL_NAME in tools,
             chunks_found=rag_hits,
             escalated=opened_ticket,
             tools_used=tools or None,

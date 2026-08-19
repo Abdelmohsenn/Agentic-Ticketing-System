@@ -55,10 +55,30 @@
   <!-- --- The numbers --------------------------------------------------- -->
 
   <div class="stat-row" id="stats">
+    <!--
+      Messages first, because it is the only number here that counts every turn
+      a user took. The rest are parts of it.
+    -->
+    <div class="stat-card">
+      <span class="stat-label">Messages</span>
+      <span class="stat-value" id="stat-messages">&mdash;</span>
+      <span class="stat-note" id="stat-messages-note"></span>
+    </div>
+
     <div class="stat-card">
       <span class="stat-label">Inquiries</span>
       <span class="stat-value" id="stat-inquiries">&mdash;</span>
       <span class="stat-note" id="stat-inquiries-note"></span>
+    </div>
+
+    <!--
+      Everything that was not a knowledge base question: the ticket flow, and
+      the greetings that are counted but never stored.
+    -->
+    <div class="stat-card">
+      <span class="stat-label">Other messages</span>
+      <span class="stat-value" id="stat-other">&mdash;</span>
+      <span class="stat-note" id="stat-other-note"></span>
     </div>
 
     <div class="stat-card">
@@ -121,12 +141,39 @@
       <div class="table-scroll">
         <table class="data-table">
           <thead>
-            <tr><th scope="col">Day</th><th scope="col">Exchanges</th><th scope="col">Inquiries</th><th scope="col">Tickets</th></tr>
+            <tr><th scope="col">Day</th><th scope="col">Messages</th><th scope="col">Inquiries</th><th scope="col">Other</th><th scope="col">Tickets</th></tr>
           </thead>
           <tbody id="daily-table"></tbody>
         </table>
       </div>
     </details>
+  </fieldset>
+
+  <!-- --- Per channel ----------------------------------------------------- -->
+
+  <!--
+    The same four numbers as the cards above, split by where the traffic came
+    from. WhatsApp, Messenger and the web widget run the same prompt and the
+    same gate, so they usually read alike; voice and email are the two that
+    behave differently and are worth comparing against the rest.
+  -->
+  <fieldset class="group">
+    <legend>By channel</legend>
+
+    <div class="table-scroll">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Channel</th>
+            <th scope="col">Messages</th>
+            <th scope="col">Inquiries</th>
+            <th scope="col">Other</th>
+            <th scope="col">Tickets</th>
+          </tr>
+        </thead>
+        <tbody id="channel-rows"></tbody>
+      </table>
+    </div>
   </fieldset>
 
   <!-- --- The log -------------------------------------------------------- -->

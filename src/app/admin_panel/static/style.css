@@ -869,9 +869,12 @@ summary:focus-visible {
 
 /* --- Stat tiles ----------------------------------------------------------- */
 
+/* auto-fit rather than a fixed count: the row went from three cards to five
+   when the message and other-message totals were added, and a hardcoded 3
+   would have left two cards stranded on a second row at every width. */
 .stat-row {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
   gap: 16px;
   margin-bottom: 12px;
 }
@@ -1060,6 +1063,14 @@ summary:focus-visible {
 .table-empty {
   padding: 24px 12px;
   text-align: center;
+  color: var(--muted);
+}
+
+/* A channel that carried nothing in this period. Still listed, because a live
+   surface that happened to be quiet and one nobody has wired up look identical
+   once the row is gone, and those need very different responses. Dimmed so the
+   eye goes to the channels that actually did something. */
+.data-table tr[data-quiet] td {
   color: var(--muted);
 }
 
