@@ -377,8 +377,8 @@ summary:focus-visible {
 }
 
 .btn-icon svg {
-  width: 17px;
-  height: 17px;
+  width: 20px;
+  height: 20px;
   /* Inherits the button's colour, so the hover rule recolours the icon too
      without a second selector. */
   stroke: currentColor;
@@ -610,8 +610,8 @@ summary:focus-visible {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 30px;
-  height: 26px;
+  width: 34px;
+  height: 30px;
   padding: 0;
   border-radius: 4px;
   /* color, not a fill on the svg: the glyph strokes with currentColor, so the
@@ -624,8 +624,8 @@ summary:focus-visible {
   /* Slightly larger than the icon+label version: with no words beside it the
      glyph is the only thing identifying the page, so legibility beats
      restraint. */
-  width: 16px;
-  height: 16px;
+  width: 20px;
+  height: 20px;
   /* currentColor again: the muted -> heading -> crimson colour changes below
      already move the text, and this makes the icon follow without repeating
      any of those selectors. */
