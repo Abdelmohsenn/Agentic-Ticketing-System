@@ -116,12 +116,18 @@ function truncate(text, limit) {
   return flat.length > limit ? `${flat.slice(0, limit - 1)}…` : flat;
 }
 
+// Both tolerate a missing element on purpose. These run inside renderStats,
+// so without the guard removing one stat card from the HTML throws a
+// TypeError mid-render and the whole page reports "Could not load the
+// analytics" -- a deleted card should cost that card, not the page.
 function setNumber(id, value) {
-  document.getElementById(id).textContent = Number(value).toLocaleString();
+  const el = document.getElementById(id);
+  if (el) el.textContent = Number(value).toLocaleString();
 }
 
 function setNote(id, text) {
-  document.getElementById(id).textContent = text;
+  const el = document.getElementById(id);
+  if (el) el.textContent = text;
 }
 
 function percent(part, whole) {
@@ -136,7 +142,6 @@ function renderStats(data) {
   setNumber("stat-inquiries", data.inquiries);
   setNumber("stat-other", data.other_messages);
   setNumber("stat-tickets", data.tickets);
-  setNumber("stat-answered", data.answered_estimated);
 
   // Messages is the only total here, and the two tables behind it are added
   // together to get it. Saying so under the number stops it being read as
@@ -164,12 +169,6 @@ function renderStats(data) {
   setNote(
     "stat-tickets-note",
     `from ${threads.toLocaleString()} conversation${threads === 1 ? "" : "s"}`,
-  );
-
-  const share = percent(data.answered_estimated, data.inquiries);
-  setNote(
-    "stat-answered-note",
-    share === null ? "no inquiries in this period" : `${share}% of inquiries · ${data.tickets.toLocaleString()} became tickets`,
   );
 
   // Said out loud rather than folded into the totals. These are rows written
