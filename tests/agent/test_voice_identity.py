@@ -17,7 +17,7 @@ from contextlib import asynccontextmanager
 import pytest
 
 from app.agent.tools import definitions, verification
-from app.channels.voice import caller as voice_caller
+from app.auth import caller as voice_caller
 from app.models import UserTable
 
 THREAD = "voice-abc123"

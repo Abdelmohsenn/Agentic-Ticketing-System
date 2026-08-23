@@ -19,7 +19,7 @@ import yaml
 
 from app.agent import prompts as _prompts_package
 from app.agent.prompts.system import GUARDRAILS, load_info
-from app.channels.voice.caller import Caller
+from app.auth.caller import Caller
 
 logger = logging.getLogger(__name__)
 

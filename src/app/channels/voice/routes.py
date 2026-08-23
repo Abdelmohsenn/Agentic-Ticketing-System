@@ -15,7 +15,7 @@ from pathlib import Path
 from fastapi import APIRouter, Query, WebSocket, WebSocketDisconnect
 from starlette.responses import HTMLResponse
 
-from app.channels.voice.caller import resolve_caller
+from app.auth.caller import resolve_caller
 from app.channels.voice.session import VoiceConfigError, VoiceSession
 from app.core.config import get_settings
 

@@ -28,7 +28,7 @@ from google import genai
 from google.genai import types
 
 from app.agent.inquiry_log import log_exchange
-from app.channels.voice.caller import Caller
+from app.auth.caller import Caller
 from app.channels.voice.prompt_loader import build_system_instruction
 from app.channels.voice.tools import (
     CREATE_TICKET_TOOL_NAME,

@@ -26,7 +26,7 @@ from __future__ import annotations
 import pytest
 
 from app.channels.voice import session as session_mod
-from app.channels.voice.caller import Caller
+from app.auth.caller import Caller
 from app.channels.voice import tools as tools_mod
 from app.channels.voice.tools import ToolOutcome
 
