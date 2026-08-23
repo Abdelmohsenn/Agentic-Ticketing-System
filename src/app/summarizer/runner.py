@@ -6,22 +6,29 @@ Most conversations do not finish, they just stop. Someone asks what they came
 to ask and closes the tab. `end_chat_session` covers the polite ending; this
 covers the common one, by watching for threads that have gone silent.
 
+or, inside an app that wants it running without a second process, by way of
+`sweeper_lifespan` -- see `app.server`.
+
 RUN EXACTLY ONE OF THESE.
 
 There is no leader election and no claim on a thread. Two copies would find the
 same idle threads in the same sweep and summarise both, spending two model calls
-to write one row twice. This is deliberately not run inside the channel apps for
-that reason -- there are five of them, and they would race each other.
+to write one row twice. That is why `sweeper_lifespan` belongs to exactly one
+app -- the composition root in `app.server` -- and not to the individual channel
+apps, of which there are five and any two of which could be up at once.
 
 A restart is free. State lives entirely in `user_summaries.updated_at`, so a
-sweep interrupted halfway just finds the rest next time round.
+sweep interrupted halfway just finds the rest next time round. That is also what
+makes cancelling the in-app task at shutdown safe rather than merely tolerable.
 """
 
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
 import signal
+from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 
 from app.core.config import get_settings
@@ -79,8 +86,68 @@ async def sweep_once() -> tuple[int, int]:
     return len(thread_ids), written
 
 
-async def run() -> None:
+async def sweep_forever(stop: asyncio.Event) -> None:
+    """Sweep until `stop` is set. Shared by both ways of running the worker.
+
+    Owns no resources and installs no signal handlers, so it is equally at home
+    as `asyncio.run`'s only task and as one task inside a running app.
+    """
     settings = get_settings()
+
+    logger.info(
+        "Session summary worker started: idle after %d min, sweeping every %d s",
+        settings.session_idle_minutes,
+        settings.session_sweep_seconds,
+    )
+
+    while not stop.is_set():
+        try:
+            found, written = await sweep_once()
+            if found:
+                logger.info("Sweep: %d idle thread(s), %d summarised", found, written)
+        except Exception:
+            # The sweep query itself failing -- the database is down, most
+            # likely. Log it and try again next tick rather than exit, so
+            # the worker comes back on its own when Postgres does.
+            logger.exception("Sweep failed")
+
+        # wait_for on the stop event rather than sleep, so a shutdown
+        # signal does not have to wait out the rest of the interval.
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=settings.session_sweep_seconds)
+        except TimeoutError:
+            pass
+
+
+@contextlib.asynccontextmanager
+async def sweeper_lifespan() -> AsyncIterator[None]:
+    """Run the sweeper as a background task for as long as the app is up.
+
+    For the app that mounts every channel, so a deployment is one process
+    instead of a server plus a worker somebody forgets to start. Only ONE app
+    may use this -- see the warning at the top of this module.
+
+    Cancelled rather than asked politely to finish, because a sweep can be
+    sitting on a model call for a while and shutdown should not wait for it. A
+    half-finished sweep costs nothing: the next one finds whatever it missed.
+
+    The engine is left alone. It belongs to the container the whole app shares,
+    so disposing it here would pull it out from under everything else still
+    shutting down. `run` disposes it because there it owns the process.
+    """
+    stop = asyncio.Event()
+    task = asyncio.create_task(sweep_forever(stop), name="session-summary-sweeper")
+    try:
+        yield
+    finally:
+        logger.info("Session summary worker stopping")
+        stop.set()
+        task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await task
+
+
+async def run() -> None:
     stop = asyncio.Event()
 
     loop = asyncio.get_running_loop()
@@ -92,30 +159,8 @@ async def run() -> None:
             # us out, and containers only ever run this on Linux.
             pass
 
-    logger.info(
-        "Session summary worker started: idle after %d min, sweeping every %d s",
-        settings.session_idle_minutes,
-        settings.session_sweep_seconds,
-    )
-
     try:
-        while not stop.is_set():
-            try:
-                found, written = await sweep_once()
-                if found:
-                    logger.info("Sweep: %d idle thread(s), %d summarised", found, written)
-            except Exception:
-                # The sweep query itself failing -- the database is down, most
-                # likely. Log it and try again next tick rather than exit, so
-                # the worker comes back on its own when Postgres does.
-                logger.exception("Sweep failed")
-
-            # wait_for on the stop event rather than sleep, so a shutdown
-            # signal does not have to wait out the rest of the interval.
-            try:
-                await asyncio.wait_for(stop.wait(), timeout=settings.session_sweep_seconds)
-            except TimeoutError:
-                pass
+        await sweep_forever(stop)
     finally:
         logger.info("Session summary worker stopping")
         await get_container().dispose()
