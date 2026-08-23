@@ -5,9 +5,13 @@ Thin wrapper around the WhatsApp Cloud API (Graph API) for sending
 outbound text messages.
 """
 
+import logging
+
 import httpx
 
 from app.channels.whatsapp.config import WhatsAppSettings
+
+logger = logging.getLogger(__name__)
 
 
 class WhatsAppClient:
@@ -29,6 +33,11 @@ class WhatsAppClient:
                 "text": {"body": body},
             },
         )
+        # Graph explains itself in the body. raise_for_status only ever says
+        # "400 Bad Request", which is not enough to tell a blocked recipient
+        # from an expired token.
+        if response.is_error:
+            logger.error("WhatsApp send to %s failed: %s", to, response.text)
         response.raise_for_status()
 
 
