@@ -100,7 +100,16 @@ class Settings(BaseSettings):
     embedding_dim: int = Field(alias="EMBEDDING_DIM")
 
     # --- Retrieval ---
+    # These two are the ONLY place either number is written down. Neither the
+    # Retriever protocol nor PgVectorRetriever carries a default any more, so a
+    # caller that forgets the argument fails loudly instead of quietly
+    # searching at some other width.
+    #
+    # voice_top_k is separate because the voice tool call is synchronous: every
+    # chunk it retrieves is dead air before the model starts speaking. It is
+    # required rather than defaulted for the same reason as top_k.
     top_k: int = Field(alias="TOP_K")
+    voice_top_k: int = Field(alias="VOICE_TOP_K")
 
     # --- LLM, from whichever provider block is uncommented ---
     llm_provider: Literal[
@@ -255,9 +264,6 @@ class Settings(BaseSettings):
     # The single most important number here. Below ~500 the bot talks over
     # people who pause mid-sentence, which Egyptian speakers do constantly.
     voice_vad_silence_duration_ms: int = 800
-    # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
-    # has to start speaking within a second, and the tool call is synchronous.
-    voice_top_k: int = 5
 
     # Hang up on a call nobody is speaking on. A browser tab left open holds a
     # Live session, billed per minute, until Google's own limit. Measured from

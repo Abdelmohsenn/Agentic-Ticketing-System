@@ -19,10 +19,10 @@ class PgVectorRetriever(Retriever):
     async def search(
         self,
         query_embedding: list[float],
-        # Matches the Retriever protocol and the TOP_K default. Each track is
-        # split into 10 sections and the search returns one per track, so a
-        # smaller number silently starves the agent of context.
-        top_k: int = 10,
+        # No default. TOP_K in .env is the only place this number is written
+        # down, and a default here would be a second one that wins whenever a
+        # caller forgets the argument.
+        top_k: int,
         filters: dict[str, Any] | None = None,
         min_score: float = 0.0,
     ) -> list[SearchResult]:
@@ -93,7 +93,7 @@ class PgVectorRetriever(Retriever):
         self,
         query_embedding: list[float],
         query_text: str,
-        top_k: int = 5,
+        top_k: int,
         filters: dict[str, Any] | None = None,
         candidate_k: int | None = None,
     ) -> list[SearchResult]:

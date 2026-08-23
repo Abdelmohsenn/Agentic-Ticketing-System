@@ -162,7 +162,7 @@ async def answer_question(question: str) -> str:
         # A single (track, section) pair only ever has 1-2 chunks; a track
         # with no section match has ~9-10 total, and 32 was previously
         # returning every chunk in the whole KB when neither matched.
-        top_k = get_settings().top_k or 20
+        top_k = get_settings().top_k
         results = await retriever.search_hybrid(
             query_vec, question, top_k=top_k, filters=filters or None
         )

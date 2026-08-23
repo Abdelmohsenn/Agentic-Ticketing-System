@@ -21,6 +21,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(REPO_ROOT / "src"))
 sys.path.insert(0, str(REPO_ROOT))
 
+from app.core.config import get_settings
 from app.core.container import get_container
 from app.rag.embeddings.provider import get_embedding_provider
 from app.rag.retrieval.pgvector import PgVectorRetriever
@@ -39,7 +40,10 @@ async def show_retrieval(question: str) -> None:
         if section:
             filters["section"] = section
 
-        top_k = 5 if section else 32
+        # TOP_K from .env, same as every other caller. This used to be
+        # `5 if section else 32`, which meant the script you reach for to
+        # check retrieval was the one caller not showing you what the app does.
+        top_k = get_settings().top_k
         results = await retriever.search_hybrid(query_vec, question, top_k=top_k, filters=filters or None)
 
     print(f"\nQuestion: {question}")
