@@ -704,34 +704,34 @@
     "question": "What background do I need for Digital IC Design, and what should I brush up on before applying?",
     "reference": "Who May Apply: Eligible Majors: Communications and Electronics Engineering; Computer Engineering; Minimum Grade: Good | Prerequisite Resources: Resource Name: Digital System Design using Verilog HDL; URL: https://maharatech.gov.eg/course/view.php?id=2382; Resource Name: Mastering TCL Shell Scripting; URL: https://maharatech.gov.eg/course/view.php?id=2278; Resource Name: Logic Circuits; URL: https://youtube.com/playlist?list=PLkOpA9uAb9H3e0sTeEqkR-W5PwV805TG; Resource Name: ITI Values & Mission; URL: https://iti.gov.eg/about-us",
     "source": "tracks",
-    "status": "not done"
+    "status": "done"
   },
   {
     "id": "track-Cyber Security, Cloud, and Infrastructure Services-System Administration-hours-mode",
     "question": "How many hours is the System Administration track, and is it done remotely or in person?",
     "reference": "Program Details: Total Hours: 1,236hrs; Delivery Mode: Blended; Delivery Details: Online & on-site. Hands-on labs are conducted in-person. Online components cover theory and self-study modules on MaharaTech.",
     "source": "tracks",
-    "status": "not done"
+    "status": "done"
   },
   {
     "id": "track-Software Engineering & Agentic AI Development-Full-Stack Web Solutions Development & UI Engineering with AI Integration-eligibility",
     "question": "Can literally any university graduate apply to the Full-Stack Web track, or is there a specific major needed?",
     "reference": "Who May Apply: Eligible Majors: All University Graduates; Minimum Grade: Good",
     "source": "tracks",
-    "status": "not done"
+    "status": "done"
   },
   {
     "id": "track-Information Systems-Geospatial Technologies (GIS)-eligibility+companies",
     "question": "I'm a civil engineer -- does that qualify me for the GIS track, and what kind of places hire graduates from it?",
     "reference": "Who May Apply: Eligible Majors: Computer Engineering; Architecture Engineers; Urban Planner Engineers; Civil Engineers; Geologists; Petroleum Engineer; Minimum Grade: Good | Where Graduates Work: Esri North Africa; HERE Technologies; Qualit Standard (Qsit); Etisalat Misr; WE; Vodafone Egypt; Khatib & Alami; Dar Al-Handasah; Schneider Electric; Elsewedy; Hassan Allam; Edge-Pro; DSC; Ministry of Planning; Ministry of Agriculture; DST",
     "source": "tracks",
-    "status": "not done"
+    "status": "done"
   },
   {
     "id": "track-Industrial Training-Telco-Cloud Engineering-eligibility",
     "question": "Is Telco-Cloud Engineering open to any engineering major, or does it have to be communications engineering specifically?",
     "reference": "Who May Apply: Eligible Majors: Communications Engineering; Minimum Grade: Good",
     "source": "tracks",
-    "status": "not done"
+    "status": "done"
   }
 ]
