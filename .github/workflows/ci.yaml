@@ -1,16 +1,4 @@
 name: CI
-
-# The suite makes its own throwaway Neon branch, exactly as it does on a
-# laptop. There is no branch action here and no Postgres service container:
-# tests/conftest.py calls the Neon API, uses the branch, and deletes it at
-# teardown. NEON_BRANCH_TTL_MINUTES is the backstop for a runner that is
-# killed before teardown runs.
-#
-# One mechanism, and it is the one already proven locally. An earlier version
-# created the branch here and passed it in through TEST_DATABASE_URL, which
-# failed: that variable means "a database you own, drop and recreate it", and
-# its safety check rightly refused a branch whose database is called neondb.
-
 on: push
 
 jobs:
@@ -32,20 +20,9 @@ jobs:
       - name: Sync dependencies
         run: uv sync --group dev
 
-      # Placeholder DATABASE_URL and friends. Nothing in the suite connects
-      # through app settings; if something ever does, it fails here loudly
-      # rather than quietly reaching production.
       - name: Create .env from the template
         run: cp .env.example .env
 
-      # NEON_PARENT_BRANCH_ID is required, not optional. Omitting it does
-      # create a branch, but Neon then returns it with no connection_uris and
-      # the run dies with nothing to connect to. Branching from an explicit
-      # parent is the path that returns one.
-      #
-      # No TTL. conftest deletes its own branch, and the step below catches the
-      # one case that cannot: a killed process. Waiting out a cap would be
-      # slower and less certain than deleting it here.
       - name: Run pytest with coverage
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
@@ -54,8 +31,6 @@ jobs:
           NEON_BRANCH_ID_FILE: ${{ runner.temp }}/neon-branch-id
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
 
-      # The branch is normally already gone, deleted by conftest's teardown, and
-      # Neon answers 404. This exists for the run that never got that far.
       - name: Delete the test branch
         if: always()
         env:

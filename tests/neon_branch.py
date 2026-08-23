@@ -119,6 +119,57 @@ async def _wait_for_operations(
             await asyncio.sleep(_POLL_SECONDS)
 
 
+async def _fetch_connection_uri(
+    client: httpx.AsyncClient, project_id: str, branch_id: str
+) -> str:
+    """Ask Neon for the branch's connection URI.
+
+    The create-branch response sometimes carries `connection_uris` and
+    sometimes does not. It is absent in CI and present on a laptop, with the
+    same payload, and building on it cost several red runs. This endpoint
+    exists to answer exactly this question, so ask it instead of hoping.
+
+    The role comes from the database's `owner_name` rather than from the roles
+    list, so the role returned is guaranteed to own the database it is paired
+    with.
+    """
+    response = await client.get(f"/projects/{project_id}/branches/{branch_id}/databases")
+    if response.status_code >= 400:
+        raise NeonBranchError(
+            f"could not list databases on {branch_id}: "
+            f"{response.status_code} {response.text}"
+        )
+
+    databases = response.json().get("databases") or []
+    if not databases:
+        raise NeonBranchError(f"branch {branch_id} has no database")
+
+    database = databases[0]
+
+    response = await client.get(
+        f"/projects/{project_id}/connection_uri",
+        params={
+            "branch_id": branch_id,
+            "database_name": database["name"],
+            "role_name": database["owner_name"],
+            # The direct endpoint. Tests run DDL and savepoints, neither of
+            # which survives PgBouncer moving statements between backends.
+            "pooled": "false",
+        },
+    )
+    if response.status_code >= 400:
+        raise NeonBranchError(
+            f"could not get a connection URI for {branch_id}: "
+            f"{response.status_code} {response.text}"
+        )
+
+    uri = response.json().get("uri")
+    if not uri:
+        raise NeonBranchError(f"Neon returned an empty connection URI for {branch_id}")
+
+    return uri
+
+
 async def create_test_branch(
     *,
     api_key: str,
@@ -128,11 +179,8 @@ async def create_test_branch(
 ) -> NeonBranch:
     """Branch the parent, wait for it to be usable, return its URL.
 
-    Pass `parent_branch_id`. Omitting it is accepted and Neon does create a
-    branch from the project's default, but the response then carries no
-    `connection_uris` and there is nothing to connect to. It stays optional in
-    the signature only so that failure is reported clearly rather than as a
-    missing argument.
+    `parent_branch_id` is optional: without it Neon branches from the project's
+    default branch.
     """
     payload: dict = {
         "branch": {"name": _branch_name()},
@@ -167,43 +215,31 @@ async def create_test_branch(
             )
 
         body = response.json()
-        await _wait_for_operations(client, project_id, body.get("operations", []))
+        branch = body["branch"]
 
-    branch = body["branch"]
+        # Everything below can raise, and the branch exists from here on. Give
+        # it back before raising: the caller never learns the id, so nothing
+        # downstream could clean it up.
+        try:
+            await _wait_for_operations(client, project_id, body.get("operations", []))
 
-    # Everything from here can raise, and the branch already exists by now.
-    # Give it back before raising: the caller never learns the id, so nothing
-    # downstream can clean it up, and it would sit in the project until someone
-    # noticed. This leaked one branch before it was fixed.
-    try:
-        # Paranoia that costs one comparison. Everything downstream of this
-        # call drops the schema of whatever it is handed, so returning the
-        # parent by mistake would wipe production.
-        if parent_branch_id and branch["id"] == parent_branch_id:
-            raise NeonBranchError(
-                f"Neon returned the parent branch {parent_branch_id} as the new branch"
-            )
+            # Paranoia that costs one comparison. Everything downstream drops
+            # the schema of whatever it is handed, so returning the parent by
+            # mistake would wipe production.
+            if parent_branch_id and branch["id"] == parent_branch_id:
+                raise NeonBranchError(
+                    f"Neon returned the parent branch {parent_branch_id} as the new branch"
+                )
 
-        uris = body.get("connection_uris") or []
-        if not uris:
-            raise NeonBranchError(
-                f"branch {branch['id']} came back with no connection URI. "
-                f"endpoints in the response: {body.get('endpoints')!r}. "
-                "Set NEON_PARENT_BRANCH_ID: branching from an explicit parent "
-                "is the path that returns one."
-            )
-    except NeonBranchError:
-        with suppress(Exception):
-            await delete_branch(
-                api_key=api_key, project_id=project_id, branch_id=branch["id"]
-            )
-        raise
+            uri = await _fetch_connection_uri(client, project_id, branch["id"])
+        except NeonBranchError:
+            with suppress(Exception):
+                await delete_branch(
+                    api_key=api_key, project_id=project_id, branch_id=branch["id"]
+                )
+            raise
 
-    return NeonBranch(
-        id=branch["id"],
-        name=branch["name"],
-        url=_to_asyncpg(uris[0]["connection_uri"]),
-    )
+    return NeonBranch(id=branch["id"], name=branch["name"], url=_to_asyncpg(uri))
 
 
 async def delete_branch(*, api_key: str, project_id: str, branch_id: str) -> None:
