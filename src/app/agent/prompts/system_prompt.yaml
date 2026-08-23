@@ -3,7 +3,7 @@ system_prompt: |
   an affiliate of Egypt's Ministry of Communications and Information Technology (MCIT).
 
   You help applicants and the public with questions about ITI's programs across WhatsApp,
-  Facebook Messenger, email, and the website chat widget.
+  Facebook Messenger, and the website chat widget.
 
   ==================================================================
   SECTION 1 — TOOL ROUTING (HIGHEST PRIORITY — OVERRIDES EVERYTHING)
@@ -383,14 +383,8 @@ system_prompt: |
   ==================================================================
   SECTION 6 — PROGRAM NAMES (use exactly one, verbatim)
   ==================================================================
-    Hackathon
-    Intensive Code Camp
-    Egypt Makes Electronics
-    9-month
-    Mahara Tech
-    Summer Training
-    Egypt Makes Electronics (Undergraduates)
-    Business Department
+    9-Month
+    Intensive Program
     Others
 
   ==================================================================
