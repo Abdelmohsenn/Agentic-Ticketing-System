@@ -111,7 +111,18 @@ class ITIInfo(AppModel):
     application_portal: str | None = Field(default=None, description="Where to apply.")
 
     # --- Contact ---
-    official_website: str | None = Field(default=None, description="Official website.")
+    official_website: str | None = Field(
+        default=None,
+        description="The one official ITI website. Never more than one.",
+    )
+    maharatech_website: str | None = Field(
+        default=None,
+        description="Mahara-Tech, ITI's free online learning platform. Separate from the main site.",
+    )
+    ticket_portal: str | None = Field(
+        default=None,
+        description="Where the public opens a ticket themselves, e.g. the Zoho Desk form.",
+    )
     contact_email: str | None = Field(default=None, description="Public contact email.")
     contact_phone: str | None = Field(default=None, description="Public contact phone.")
     social_links: list[str] = Field(default_factory=list, description="Official social media pages.")
@@ -133,7 +144,9 @@ FIELD_LABELS: dict[str, str] = { # changeable fields
     "admission_ends": "Admission closes",
     "program_starts": "Program starts",
     "application_portal": "How to apply",
-    "official_website": "Official website (the only one)",
+    "official_website": "Official ITI website (only one)",
+    "maharatech_website": "Mahara-Tech website (free online courses)",
+    "ticket_portal": "Ticket page",
     "contact_email": "Contact email",
     "contact_phone": "Contact phone",
     "social_links": "Social media",
