@@ -39,6 +39,7 @@ from __future__ import annotations
 
 import logging
 import re
+from dataclasses import dataclass
 from datetime import datetime
 
 from sqlalchemy import func, select
@@ -170,13 +171,28 @@ async def find_idle_threads(
     return list((await session.execute(stmt)).scalars())
 
 
-async def summarize_thread(session: AsyncSession, *, thread_id: str) -> bool:
-    """Rewrite the standing summary of whoever owns this thread.
+@dataclass(frozen=True)
+class SummaryPlan:
+    """Everything the model call needs, with no session attached to it.
 
-    Returns False when nothing was written, which is the ordinary outcome: an
-    unverified thread, or one with too little new to be worth a model call.
+    The point of this type is that it can be carried across a closed
+    transaction. `plan_summary` fills it from the database, `generate_summary`
+    turns it into text with nothing held open, and `store_summary` writes the
+    result in a fresh transaction. See the note on `summarize_thread`.
+    """
 
-    The caller owns the transaction, same as the repositories.
+    thread_id: str
+    national_id: str
+    prompt: str
+    new_count: int
+    total_count: int
+
+
+async def plan_summary(session: AsyncSession, *, thread_id: str) -> SummaryPlan | None:
+    """Read half. Returns None when this thread is not worth a model call.
+
+    Reads only, so its transaction is short. The ordinary outcomes are an
+    unverified thread and one with too little new said on it.
     """
     settings = get_settings()
 
@@ -184,12 +200,12 @@ async def summarize_thread(session: AsyncSession, *, thread_id: str) -> bool:
         session, thread_id, limit=settings.session_summary_max_turns
     )
     if not rows:
-        return False
+        return None
 
     national_id = await resolve_user(session, rows)
     if national_id is None:
         logger.debug("Thread %s names no user on file; nothing to summarise", thread_id)
-        return False
+        return None
 
     existing = await summary_repo.get_summary(session, national_id)
 
@@ -203,25 +219,39 @@ async def summarize_thread(session: AsyncSession, *, thread_id: str) -> bool:
             len(new_rows),
             settings.session_summary_min_new,
         )
-        return False
+        return None
 
     # ...but the whole window is what the model sees. A user talking on two
     # channels at once can leave rows on this thread older than a watermark set
     # by the other one, and those exchanges are still part of this conversation.
     # The prompt is told the existing summary may already cover some of it.
-    prompt = SESSION_SUMMARY_PROMPT.format(
-        existing_summary=existing.summary if existing else _NO_EXISTING_SUMMARY,
-        transcript=_build_transcript(rows),
-        max_chars=settings.session_summary_max_chars,
+    return SummaryPlan(
+        thread_id=thread_id,
+        national_id=national_id,
+        prompt=SESSION_SUMMARY_PROMPT.format(
+            existing_summary=existing.summary if existing else _NO_EXISTING_SUMMARY,
+            transcript=_build_transcript(rows),
+            max_chars=settings.session_summary_max_chars,
+        ),
+        new_count=len(new_rows),
+        total_count=len(rows),
     )
 
+
+async def generate_summary(plan: SummaryPlan) -> str | None:
+    """Model half. No session, and it must be called with none open.
+
+    Returns None when the conversation settled nothing worth recording.
+    """
+    settings = get_settings()
+
     llm = get_llm(settings.summary_model_name or settings.llm_model)
-    response = await llm.ainvoke([("user", prompt)])
+    response = await llm.ainvoke([("user", plan.prompt)])
     summary = (response.content or "").strip()
 
     if not summary or summary.upper().startswith(_NOTHING):
-        logger.info("Thread %s settled nothing worth recording", thread_id)
-        return False
+        logger.info("Thread %s settled nothing worth recording", plan.thread_id)
+        return None
 
     # The ceiling is the prompt's job; this is the backstop. A model that
     # ignores it would otherwise grow the row a little more on every single
@@ -233,20 +263,49 @@ async def summarize_thread(session: AsyncSession, *, thread_id: str) -> bool:
     if len(summary) > settings.session_summary_max_chars:
         logger.warning(
             "Summary for %s came back at %d chars, over the %d limit; trimming",
-            national_id,
+            plan.national_id,
             len(summary),
             settings.session_summary_max_chars,
         )
         # On a line boundary, so the stored text does not end mid-word.
         summary = summary[: settings.session_summary_max_chars].rsplit("\n", 1)[0].rstrip()
 
-    await summary_repo.save_summary(session, national_id=national_id, summary=summary)
+    return summary
+
+
+async def store_summary(session: AsyncSession, plan: SummaryPlan, summary: str) -> None:
+    """Write half. The caller owns the transaction, same as the repositories."""
+    await summary_repo.save_summary(session, national_id=plan.national_id, summary=summary)
     logger.info(
         "Summarised thread %s for user %s (%d new of %d exchange(s), %d chars)",
-        thread_id,
-        national_id,
-        len(new_rows),
-        len(rows),
+        plan.thread_id,
+        plan.national_id,
+        plan.new_count,
+        plan.total_count,
         len(summary),
     )
+
+
+async def summarize_thread(session: AsyncSession, *, thread_id: str) -> bool:
+    """Rewrite the standing summary of whoever owns this thread.
+
+    Returns False when nothing was written, which is the ordinary outcome: an
+    unverified thread, or one with too little new to be worth a model call.
+
+    The caller owns the transaction, same as the repositories. That means the
+    model call happens **inside** it, which is fine in a test and wrong against
+    Neon: a transaction left idle for five minutes is closed by the server, and
+    a slow or retrying provider can reach that. Callers in `src/` use the three
+    parts separately so the model call has nothing open. See
+    `app.agent.tools.session` and `app.summarizer.runner`.
+    """
+    plan = await plan_summary(session, thread_id=thread_id)
+    if plan is None:
+        return False
+
+    summary = await generate_summary(plan)
+    if summary is None:
+        return False
+
+    await store_summary(session, plan, summary)
     return True

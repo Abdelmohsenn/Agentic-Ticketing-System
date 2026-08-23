@@ -27,7 +27,7 @@ from pydantic import BaseModel, Field
 from app.agent.tools._session import session_factory
 from app.agent.tools.verification import thread_id_from
 from app.core.db import session_scope
-from app.summarizer.session_summary import summarize_thread
+from app.summarizer.session_summary import generate_summary, plan_summary, store_summary
 
 logger = logging.getLogger(__name__)
 
@@ -76,9 +76,19 @@ async def _end_chat_session_impl(
     # Never raises into the agent loop. A failed summary must not turn a
     # finished conversation into an error message on the user's last turn, and
     # the sweeper will pick the thread up five minutes later regardless.
+    # Three phases, so the model call has no transaction open while it runs.
+    # A transaction left idle for five minutes is closed by Neon, and a slow or
+    # retrying provider can reach that. Same fix as the ingestion pipeline.
     try:
         async with session_scope(session_factory) as session:
-            await summarize_thread(session, thread_id=thread_id)
+            plan = await plan_summary(session, thread_id=thread_id)
+
+        if plan is not None:
+            summary = await generate_summary(plan)
+
+            if summary is not None:
+                async with session_scope(session_factory) as session:
+                    await store_summary(session, plan, summary)
     except Exception:
         logger.exception("Could not summarise thread %s on close", thread_id)
 
