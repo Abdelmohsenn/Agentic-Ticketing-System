@@ -34,6 +34,7 @@ from enum import Enum
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.phone import phone_key
 from app.mail.otp import mask_email, send_otp_email
 from app.repositories import otp as otp_repo
 from app.repositories import users as user_repo
@@ -341,3 +342,37 @@ async def is_verified(
         return False
 
     return now < grant.verified_until
+
+
+async def verify_by_phone(session: AsyncSession, *, thread_id: str, phone: str) -> str | None:
+    """Verify a chat from the number it arrived on, with no code.
+
+    WhatsApp and voice both hand us a number the transport already
+    authenticated, and that number is on the ITI record as `mobile_no`. Sending
+    a code to the very channel the message came from would prove nothing that
+    holding the line does not already prove -- so a recognised number is
+    verified outright.
+
+    Returns the national id when the number is on record, None otherwise. None
+    is not a failure: it means the normal National ID + OTP flow still applies.
+
+    The same TTL as a passed code, from one setting, so there is a single answer
+    to "how long does verification last" rather than one per channel.
+    """
+    if phone_key(phone) is None:
+        return None
+
+    user = await user_repo.get_user_by_phone(session, phone)
+    if user is None:
+        return None
+
+    verified_until = datetime.now(UTC) + timedelta(minutes=get_settings().otp_verified_ttl_minutes)
+    await otp_repo.grant_verification(
+        session,
+        thread_id=thread_id,
+        national_id=user.user_national_id,
+        verified_until=verified_until,
+    )
+
+    logger.info("Thread %s verified by phone for %s", thread_id, user.user_national_id)
+    return user.user_national_id

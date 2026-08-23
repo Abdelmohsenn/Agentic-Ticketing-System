@@ -9,8 +9,10 @@ import logging
 from collections import deque
 from dataclasses import dataclass
 
+from app.auth.otp_service import verify_by_phone
 from app.channels.whatsapp.client import WhatsAppClient
 from app.channels.whatsapp.rag_answer import answer_question
+from app.core.container import get_container
 
 logger = logging.getLogger(__name__)
 
@@ -97,5 +99,41 @@ async def handle_webhook_payload(payload: dict, client: WhatsAppClient) -> None:
             client.send_text(message.wa_id, UNSUPPORTED_MESSAGE_REPLY)
             continue
 
+        # The number WhatsApp delivered is one Meta already tied to a SIM, so a
+        # match against ITI's records is proof enough on its own -- no code is
+        # sent. Done before the reply so the agent sees an already-verified
+        # thread and skips asking for a National ID.
+        national_id = await _verify_from_number(message.wa_id)
+
+        # Logged per message, not once per chat: verification is re-granted on
+        # every turn, and a number that stops matching (record edited, TTL
+        # policy changed) should show up the moment it happens rather than at
+        # whatever point the chat started.
+        logger.info(
+            "WhatsApp message from %s: %s",
+            message.wa_id,
+            f"VERIFIED as {national_id}" if national_id else "NOT VERIFIED (number not on record)",
+        )
+
         reply = await _generate_reply(message.text, session_id=message.wa_id)
         client.send_text(message.wa_id, reply)
+
+
+async def _verify_from_number(wa_id: str) -> str | None:
+    """Verify this chat from the sender's number, when it is on ITI's records.
+
+    Returns the national id it matched, or None when the number is unknown or
+    the lookup failed.
+
+    Best effort. An unknown number simply leaves the chat unverified, and the
+    normal National ID + OTP flow takes over. A database failure must not cost
+    the user their message either, so it is logged and the reply goes ahead
+    without verification -- which is why the failure path returns None rather
+    than re-raising.
+    """
+    try:
+        async with get_container().session() as session:
+            return await verify_by_phone(session, thread_id=wa_id, phone=wa_id)
+    except Exception:
+        logger.exception("Could not verify WhatsApp sender %s by number", wa_id)
+        return None
