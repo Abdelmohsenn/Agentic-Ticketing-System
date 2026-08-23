@@ -5,27 +5,27 @@ on: push
 jobs:
   test:
     runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: pgvector/pgvector:pg17
-        env:
-          POSTGRES_USER: postgres
-          POSTGRES_PASSWORD: postgres
-          POSTGRES_DB: ticketing_system
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd pg_isready
-          --health-interval 10s
-          --health-timeout 5s
-          --health-retries 5
-
-    env:
-      DATABASE_URL: postgresql+asyncpg://postgres:postgres@localhost:5432/ticketing_system
 
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
+
+      - name: Create a Neon branch for this run
+        id: create_branch
+        uses: neondatabase/create-branch-action@v6
+        with:
+          project_id: ${{ secrets.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          parent: production
+          branch_name: ci-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Rewrite the branch URL for asyncpg
+        id: url
+        run: |
+          raw='${{ steps.create_branch.outputs.db_url }}'
+          url="${raw%%\?*}"
+          echo "::add-mask::$url"
+          echo "asyncpg=postgresql+asyncpg://${url#*://}?ssl=require" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -42,6 +42,10 @@ jobs:
         run: cp .env.example .env
 
       - name: Run pytest with coverage
+        env:
+          TEST_DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
+          DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
+          ALEMBIC_DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
 
       - name: Coverage summary
@@ -59,3 +63,11 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           retention-days: 14
+
+      - name: Delete the Neon branch
+        if: always()
+        uses: neondatabase/delete-branch-action@v3
+        with:
+          project_id: ${{ secrets.NEON_PROJECT_ID }}
+          api_key: ${{ secrets.NEON_API_KEY }}
+          branch: ci-${{ github.run_id }}-${{ github.run_attempt }}
