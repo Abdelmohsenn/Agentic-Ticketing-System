@@ -4,6 +4,10 @@ Every module's models are imported here so autogenerate sees the full metadata
 and produces one migration chain across the ticketing tables and the knowledge
 base. If you add a module with tables, import it below or its migrations will
 silently not generate.
+
+The connection comes from ALEMBIC_DATABASE_URL, which is Neon's direct
+endpoint. DATABASE_URL, the pooled one, is for the app and must not be used
+here. See the note above `alembic_url` below.
 """
 
 import asyncio
@@ -25,14 +29,24 @@ config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
 
-config.set_main_option("sqlalchemy.url", get_settings().database_url)
+# ALEMBIC_DATABASE_URL, not DATABASE_URL. Both point at the same Neon
+# database, but this one is the DIRECT endpoint, the host without "-pooler".
+# The app uses the pooled endpoint, where Neon runs PgBouncer in transaction
+# mode and consecutive statements can land on different backends. DDL needs one
+# backend for the whole migration, so it takes the direct door.
+#
+# Not set through config.set_main_option() on purpose. That writes into a
+# configparser, which reads "%" as the start of an interpolation, so a password
+# containing one dies here with an error that never mentions passwords. Handing
+# the URL straight to the engine skips the parser entirely.
+alembic_url = get_settings().alembic_database_url
 
 target_metadata = Base.metadata
 
 
 def run_migrations_offline() -> None:
     context.configure(
-        url=config.get_main_option("sqlalchemy.url"),
+        url=alembic_url,
         target_metadata=target_metadata,
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
@@ -55,8 +69,11 @@ def do_run_migrations(connection: Connection) -> None:
 
 
 async def run_migrations_online() -> None:
+    configuration = config.get_section(config.config_ini_section, {})
+    configuration["sqlalchemy.url"] = alembic_url
+
     connectable = async_engine_from_config(
-        config.get_section(config.config_ini_section, {}),
+        configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
     )

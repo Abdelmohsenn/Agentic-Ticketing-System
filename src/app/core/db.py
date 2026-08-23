@@ -31,6 +31,11 @@ def create_engine(settings: Settings | None = None) -> AsyncEngine:
         pool_size=settings.db_pool_size,
         max_overflow=settings.db_max_overflow,
         pool_pre_ping=True,
+        # Neon suspends an idle compute and drops the connections we are
+        # holding. pre_ping notices that on next use; recycle retires a
+        # connection before it is old enough for the ping to fail, so the
+        # slow path is rare rather than routine.
+        pool_recycle=settings.db_pool_recycle_seconds,
     )
 
 

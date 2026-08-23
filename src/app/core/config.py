@@ -63,10 +63,29 @@ class Settings(BaseSettings):
     # =====================================================================
 
     # --- Database ---
+    # Two URLs on purpose. They reach the same Neon database through two
+    # different doors, and which door you use matters.
+    #
+    # database_url is the POOLED endpoint, the host carrying "-pooler". Neon
+    # runs PgBouncer there, so many short web requests share a few real
+    # Postgres backends. That is what the running app wants.
+    #
+    # alembic_database_url is the DIRECT endpoint, the same host without
+    # "-pooler". PgBouncer in transaction mode is free to hand consecutive
+    # statements to different backends, which breaks the long transactions and
+    # session-level state that DDL depends on. Migrations never go through a
+    # pooler. See migrations/env.py.
     database_url: str = Field(alias="DATABASE_URL")
+    alembic_database_url: str = Field(alias="ALEMBIC_DATABASE_URL")
     db_echo: bool = Field(alias="DB_ECHO")
     db_pool_size: int = Field(alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(alias="DB_MAX_OVERFLOW")
+    # Retire a pooled connection after this many seconds. Neon suspends an idle
+    # compute, which silently kills every connection we are holding.
+    # pool_pre_ping already survives that, but only by trying a dead connection
+    # and paying for the failure. Recycling retires them before they get old
+    # enough for that to happen.
+    db_pool_recycle_seconds: int = Field(alias="DB_POOL_RECYCLE_SECONDS")
 
     # --- Embeddings ---
     # embedding_dim must match the chosen model's output width AND the vector
@@ -263,6 +282,28 @@ class Settings(BaseSettings):
     ragas_llm_model: str | None = None
     ollama_cloud_base_url: str | None = None
     ollama_cloud_api_key: str | None = None
+
+    # Neon branching. Read by tests/neon_branch.py and by nothing under src/.
+    #
+    # A test session asks the Neon API for a throwaway branch of the production
+    # branch, wipes its schema, rebuilds it from the models, runs, then deletes
+    # the branch. Optional because only the suite needs them, and because
+    # setting TEST_DATABASE_URL skips this path entirely and points the tests
+    # at a local Postgres instead.
+    neon_api_key: str | None = None
+    neon_project_id: str | None = None
+    neon_parent_branch_id: str | None = None
+    # The escape hatch. Set it and the suite drops, recreates and uses this
+    # database instead of touching Neon at all, which is what keeps tests
+    # runnable offline and off the network in a tight edit-run loop. It has to
+    # be a field here rather than a bare os.getenv in conftest: pydantic reads
+    # .env into this object, not into os.environ, so a line that lives only in
+    # .env is invisible to os.getenv.
+    test_database_url: str | None = None
+    # Safety net for a run that dies before teardown. Neon removes the branch
+    # itself once this many minutes have passed. Absent means no expiry is
+    # requested, so a leaked branch survives until someone deletes it by hand.
+    neon_branch_ttl_minutes: int | None = None
 
 
 def _describe(error: ValidationError) -> str:
