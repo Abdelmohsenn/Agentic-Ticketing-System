@@ -111,7 +111,7 @@ class ITIInfo(AppModel):
     application_portal: str | None = Field(default=None, description="Where to apply.")
 
     # --- Contact ---
-    website: str | None = Field(default=None, description="Official website.")
+    official_website: str | None = Field(default=None, description="Official website.")
     contact_email: str | None = Field(default=None, description="Public contact email.")
     contact_phone: str | None = Field(default=None, description="Public contact phone.")
     social_links: list[str] = Field(default_factory=list, description="Official social media pages.")
@@ -133,7 +133,7 @@ FIELD_LABELS: dict[str, str] = { # changeable fields
     "admission_ends": "Admission closes",
     "program_starts": "Program starts",
     "application_portal": "How to apply",
-    "website": "Website",
+    "official_website": "Official website (the only one)",
     "contact_email": "Contact email",
     "contact_phone": "Contact phone",
     "social_links": "Social media",
