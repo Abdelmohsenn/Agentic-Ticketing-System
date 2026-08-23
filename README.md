@@ -56,14 +56,14 @@ uv run main.py                     # interactive chat loop in the terminal
 The Messenger webhook server:
 
 ```bash
-uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000
+uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8010
 ```
 
 Or, in two terminals:
 
 ```bash
-uv run uvicorn app.web:app --app-dir src --host 127.0.0.1 --port 8000  # terminal 1
-cloudflared tunnel --url http://127.0.0.1:8000                         # terminal 2
+uv run uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8010  # terminal 1
+cloudflared tunnel --url http://127.0.0.1:8010                                          # terminal 2
 ```
 
 ### The session summary worker
@@ -94,8 +94,7 @@ still get summarised; the ones they abandon just do not.
 
 ## how to run voice channel
 
-Its own app, not `app.web`. That one only has the Messenger webhook, so
-`/voice` 404s there.
+Its own app. Every channel owns its server, so `/voice` exists only here.
 
 ```bash
 uv run uvicorn app.channels.voice.server:app --reload
