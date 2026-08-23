@@ -32,6 +32,7 @@ from app.agent.llm import get_llm
 from app.agent.prompts.mail_service_flow_loader import MAIL_SERVICE_FLOW_PROMPT
 from app.agent.prompts.rag_gate import RAG_GATE_PROMPT
 from app.agent.prompts.system import GUARDRAILS
+from app.auth.caller import Caller
 from app.agent.query_rewrite import rewrite_query
 from app.agent.tools.definitions import TICKET_CREATED_PREFIX
 from app.core.config import get_settings
@@ -324,18 +325,23 @@ class ITI_Assistant:
         session_id: str,
         *,
         sender_email: str | None = None,
+        caller_phone: str | None = None,
     ) -> AgentTurn:
         """Run one agent turn.
 
-        `sender_email` goes in the config, never in the prompt text, for the
-        same reason `thread_id` does. On the email channel that address is the
-        identity check, so if the model could retype it a line in an email body
-        saying "my address is really someone@else.com" would be enough to open
-        a ticket on a stranger's national ID. Only the tools ever read it.
+        `sender_email` and `caller_phone` go in the config, never in the prompt
+        text, for the same reason `thread_id` does. On the email channel that
+        address is the identity check, so if the model could retype it a line in
+        an email body saying "my address is really someone@else.com" would be
+        enough to open a ticket on a stranger's national ID. The WhatsApp number
+        is the same kind of proof and carries the same risk. Only the tools ever
+        read either.
         """
         configurable: dict[str, str] = {"thread_id": session_id}
         if sender_email:
             configurable["sender_email"] = sender_email
+        if caller_phone:
+            configurable["caller_phone"] = caller_phone
 
         try:
             response = await self._agent.ainvoke(
@@ -350,11 +356,27 @@ class ITI_Assistant:
         tools_used, escalated = _tools_from(messages)
         return AgentTurn(text=messages[-1].content, tools_used=tools_used, escalated=escalated)
 
-    async def answer(self, question: str, session_id: str, *, channel: str = "web") -> str:
+    async def answer(
+        self,
+        question: str,
+        session_id: str,
+        *,
+        channel: str = "web",
+        caller: Caller | None = None,
+    ) -> str:
         """Answer one message. `channel` is recorded, never acted on.
 
         It only reaches the audit row, so the analytics page can say where the
         traffic came from. Nothing about the reply branches on it.
+
+        `caller` is who the transport says this is, when it can say. Their
+        phone goes into the tool config and never into the prompt text, so the
+        tools can use it without the model being able to retype it.
+
+        Deliberately NOT stated to the model: the ticket flow in the prompt is
+        the same on every channel, and telling the agent it may skip the
+        National ID step here would make one channel behave differently from
+        the rest.
         """
         history = self._history[session_id]
 
@@ -388,7 +410,11 @@ class ITI_Assistant:
 
         content = question if not context else f"Context:\n{context}\n\nQuestion:\n{question}"
 
-        turn = await self._invoke_agent(content, session_id)
+        turn = await self._invoke_agent(
+            content,
+            session_id,
+            caller_phone=caller.phone if caller else None,
+        )
         answer = turn.text
 
         # One independent review pass on the draft before it enters history, gets

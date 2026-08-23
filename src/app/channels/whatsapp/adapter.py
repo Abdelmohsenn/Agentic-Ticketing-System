@@ -9,6 +9,7 @@ import logging
 from collections import deque
 from dataclasses import dataclass
 
+from app.auth.caller import Caller, resolve_caller
 from app.auth.otp_service import verify_by_phone
 from app.channels.whatsapp.client import WhatsAppClient
 from app.channels.whatsapp.rag_answer import answer_question
@@ -70,7 +71,7 @@ def extract_incoming_messages(payload: dict) -> list[IncomingMessage]:
     return messages
 
 
-async def _generate_reply(text: str, session_id: str) -> str:
+async def _generate_reply(text: str, session_id: str, caller: Caller | None = None) -> str:
     """Produce a chatbot reply for an incoming WhatsApp text message.
 
     Delegates to the RAG/LLM pipeline in rag_answer.answer_question. This
@@ -80,7 +81,7 @@ async def _generate_reply(text: str, session_id: str) -> str:
     the user instead of leaving them without a reply.
     """
     try:
-        return await answer_question(text, session_id=session_id)
+        return await answer_question(text, session_id=session_id, caller=caller)
     except Exception:
         logger.exception("Failed to generate chatbot reply")
         return ERROR_REPLY
@@ -103,7 +104,8 @@ async def handle_webhook_payload(payload: dict, client: WhatsAppClient) -> None:
         # match against ITI's records is proof enough on its own -- no code is
         # sent. Done before the reply so the agent sees an already-verified
         # thread and skips asking for a National ID.
-        national_id = await _verify_from_number(message.wa_id)
+        caller = await resolve_caller(message.wa_id)
+        await _verify_from_number(message.wa_id)
 
         # Logged per message, not once per chat: verification is re-granted on
         # every turn, and a number that stops matching (record edited, TTL
@@ -112,10 +114,10 @@ async def handle_webhook_payload(payload: dict, client: WhatsAppClient) -> None:
         logger.info(
             "WhatsApp message from %s: %s",
             message.wa_id,
-            f"VERIFIED as {national_id}" if national_id else "NOT VERIFIED (number not on record)",
+            f"VERIFIED as {caller.national_id}" if caller.is_known else "NOT VERIFIED (number not on record)",
         )
 
-        reply = await _generate_reply(message.text, session_id=message.wa_id)
+        reply = await _generate_reply(message.text, session_id=message.wa_id, caller=caller)
         client.send_text(message.wa_id, reply)
 
 
