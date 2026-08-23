@@ -26,7 +26,12 @@ from datetime import UTC, datetime, timedelta
 
 from app.core.config import get_settings
 from app.core.container import get_container
-from app.summarizer.session_summary import find_idle_threads, summarize_thread
+from app.summarizer.session_summary import (
+    find_idle_threads,
+    generate_summary,
+    plan_summary,
+    store_summary,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +39,15 @@ logger = logging.getLogger(__name__)
 async def sweep_once() -> tuple[int, int]:
     """One pass. Returns (candidates found, summaries written).
 
-    Each thread gets its own transaction. A thread whose model call fails must
+    Each thread gets its own transactions. A thread whose model call fails must
     not roll back the summaries written before it in the same sweep, and must
     not stop the ones after it: the sweeper runs unattended, and a single bad
     thread that could kill the loop would silently stop the whole feature.
+
+    Two transactions per thread, not one, and the model call sits between them
+    with nothing open. Neon closes a transaction left idle for five minutes,
+    and a sweep is exactly where a slow provider goes unnoticed. Same fix as
+    the ingestion pipeline.
     """
     settings = get_settings()
     container = get_container()
@@ -52,8 +62,17 @@ async def sweep_once() -> tuple[int, int]:
     for thread_id in thread_ids:
         try:
             async with container.session() as session:
-                if await summarize_thread(session, thread_id=thread_id):
-                    written += 1
+                plan = await plan_summary(session, thread_id=thread_id)
+            if plan is None:
+                continue
+
+            summary = await generate_summary(plan)
+            if summary is None:
+                continue
+
+            async with container.session() as session:
+                await store_summary(session, plan, summary)
+            written += 1
         except Exception:
             logger.exception("Could not summarise thread %s", thread_id)
 
