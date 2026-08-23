@@ -83,7 +83,7 @@ async def test_search_respects_top_k(session: AsyncSession, document: Document) 
 async def test_search_returns_empty_when_nothing_indexed(
     session: AsyncSession,
 ) -> None:
-    assert await PgVectorRetriever(session).search(QUERY) == []
+    assert await PgVectorRetriever(session).search(QUERY, top_k=10) == []
 
 
 async def test_search_result_carries_document_metadata(
@@ -99,7 +99,7 @@ async def test_search_result_carries_document_metadata(
     )
     await session.flush()
 
-    result = (await PgVectorRetriever(session).search(QUERY))[0]
+    result = (await PgVectorRetriever(session).search(QUERY, top_k=10))[0]
 
     assert result.document_id == str(document.id)
     assert result.metadata["title"] == "Handbook"

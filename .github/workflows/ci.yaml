@@ -29,6 +29,7 @@ jobs:
           NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
           NEON_PARENT_BRANCH_ID: ${{ secrets.NEON_PARENT_BRANCH_ID }}
           NEON_BRANCH_ID_FILE: ${{ runner.temp }}/neon-branch-id
+          NEON_BRANCH_TTL_MINUTES: 0
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
 
       - name: Delete the test branch
@@ -45,10 +46,11 @@ jobs:
           branch="$(cat "$BRANCH_ID_FILE")"
           status=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
             -H "Authorization: Bearer $NEON_API_KEY" \
-            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$branch")
+            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$branch" \
+            || echo 000)
           case "$status" in
             200|201|404) echo "branch $branch is gone (HTTP $status)" ;;
-            *)           echo "could not delete branch $branch (HTTP $status)"; exit 1 ;;
+            *)           echo "::warning::could not delete branch $branch (HTTP $status), remove it in the Neon console" ;;
           esac
 
       - name: Coverage summary
