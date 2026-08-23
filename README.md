@@ -4,40 +4,118 @@ An agentic workflow system for automated ticket handling and resolution.
 
 ## Getting started
 
-You need [Docker](https://docs.docker.com/get-started/get-docker/) and
-[uv](https://docs.astral.sh/uv/getting-started/installation/) installed.
-Nothing else — you do not need Postgres on your machine.
+You need [uv](https://docs.astral.sh/uv/getting-started/installation/) and
+[Docker](https://docs.docker.com/get-started/get-docker/).
+
+The database lives on [Neon](https://neon.tech) and is shared. The database
+owner will send you one connection string. That is the only thing you cannot
+get from this repo.
 
 The project runs on **Python 3.11**, pinned in `.python-version`. You do not
 have to install it — `uv` reads that file and downloads the right interpreter
 for you. If you already have a different Python, it is ignored: uv always
 builds the `.venv` with 3.11, so the whole team runs the same thing.
 
-Run these five commands in the project folder:
+### Setup, once
 
 ```bash
 cp .env.example .env
-docker compose up -d postgres  # remove postgres to run ollama
+docker compose up -d postgres
 uv sync --all-groups
-uv run alembic upgrade head
+```
+
+Then open `.env` and set these four:
+
+| Variable | Value |
+|---|---|
+| `DATABASE_URL` | the connection string you were sent |
+| `ALEMBIC_DATABASE_URL` | the same string again |
+| `TEST_DATABASE_URL` | uncomment the line already in the file |
+| `ADMIN_SESSION_SECRET` | any long random string, local only |
+
+Leave `NEON_API_KEY`, `NEON_PROJECT_ID` and `NEON_PARENT_BRANCH_ID` blank. You
+do not need them.
+
+`TEST_DATABASE_URL` is the important one. It sends the tests to your local
+Docker instead of the shared database, so nothing you run can touch shared
+data. Uncomment it exactly as written:
+
+```bash
+TEST_DATABASE_URL=postgresql+asyncpg://postgres:postgres@localhost:5433/ticketing_system_test
+```
+
+### Check it worked
+
+```bash
+uv run python scripts/check_db.py
 uv run pytest
 ```
 
-What each one does:
+The first prints `connected` and `pgvector: enabled`. The second runs 625 tests
+in a couple of minutes. If both pass, you are set up.
 
-1. **`cp .env.example .env`** — makes your own settings file. The values in it
-   already match what Docker expects, so there is nothing to edit.
-2. **`docker compose up -d`** — starts Postgres (with the pgvector extension)
-   and pgAdmin in the background. Docker reads every setting from your `.env`,
-   which is why step 1 comes first.
-3. **`uv sync --all-groups`** — downloads Python 3.11 if you don't have it,
-   then installs the project's packages plus the testing tools into a local
-   `.venv` folder. Exact versions come from `uv.lock`, which is committed, so
-   everyone ends up with an identical environment.
-4. **`uv run alembic upgrade head`** — creates the tables in the database.
-   Run it again any time someone adds a new migration.(so db will always be up to date)
-5. **`uv run pytest`** — runs the tests to confirm it all works. You should see
-   321 passing.
+### What your connection string can and cannot do
+
+It reads everything and writes what the app writes. A few things are blocked on
+purpose so nobody wipes shared data by accident. **These are not bugs:**
+
+| You try | What happens |
+|---|---|
+| Read anything | works |
+| Run the app: tickets, OTPs, chat | works |
+| Ingest the knowledge base | works |
+| `uv run alembic current` / `check` | works, both only read |
+| `uv run alembic upgrade head` | succeeds silently when there is nothing to apply; **fails** the moment there is a real migration. That is the owner's job |
+| `DELETE FROM users`, editing a user | **fails**, `users` is read-only |
+| Creating or deleting an admin account | **fails**, ask the owner |
+| `DROP TABLE`, `CREATE TABLE` | **fails** |
+
+You can check exactly what you have at any time:
+
+```bash
+uv run python scripts/check_permissions.py
+```
+
+If you hit `permission denied for table X` doing something the app genuinely
+needs, that is a real bug. Report it rather than working around it.
+
+### Adding yourself as a test user
+
+`users` stands in for ITI's real applicant table, so the app never writes to it.
+To test the ticket flow you need your own row. Run this once, with an email you
+can actually read, because the OTP goes there:
+
+```sql
+INSERT INTO users (user_national_id, first_name, last_name, mobile_no, email)
+VALUES ('<any 14 digits>', '<first>', '<last>', '<your mobile>', '<your email>');
+```
+
+`mobile_no` is unique across the table, so use your own number.
+
+### Running the tests
+
+Always on your local Docker, which must be up:
+
+```bash
+docker compose up -d postgres
+uv run pytest
+```
+
+That builds a throwaway `ticketing_system_test` database, uses it, and drops it
+at the end.
+
+The suite also runs automatically against a real hosted database on every push.
+Nothing to set up for that.
+
+### The two URLs in .env
+
+You put the same string in both. They only differ for whoever runs migrations:
+`DATABASE_URL` is the pooled endpoint the app uses, and `ALEMBIC_DATABASE_URL`
+is the direct one that migrations need.
+
+Both end in `?ssl=require`, the asyncpg spelling. If you paste one into `psql`
+or `pg_restore`, change it to `?sslmode=require`. Those are libpq tools and do
+not understand the other form.
 
 Useful afterwards:
 
@@ -93,9 +171,6 @@ Everything else runs fine without this worker. Conversations users end politely
 still get summarised; the ones they abandon just do not.
 
 ## how to run voice channel
-
-Its own app, not `app.web`. That one only has the Messenger webhook, so
-`/voice` 404s there.
 
 ```bash
 uv run uvicorn app.channels.voice.server:app --reload
@@ -334,24 +409,54 @@ and their details live on the Zoho ticket and nowhere else.
 
 ## Running the tests
 
-The tests check that every function and every rule actually works. They run
-against the Docker Postgres.
+The tests check that every function and every rule actually works.
 
 ```bash
 uv sync --all-groups
 uv run pytest
 ```
 
-You should see 95 passing. Nothing to set up — the tests build their own
-temporary database (`ticketing_system_test`), use it, and delete it when done.
-Your real data is never touched, and tests don't interfere with each other.
+Every run gets its own throwaway database, and there are **two ways** to get
+one. Both work. Pick whichever suits what you are doing.
 
-Two things worth knowing:
+**Neon branch — the default.** With `NEON_API_KEY`, `NEON_PROJECT_ID` and
+`NEON_PARENT_BRANCH_ID` set and `TEST_DATABASE_URL` left commented, the suite
+asks Neon for a branch of production, uses it, and deletes it when it finishes.
 
-- The temp database name is your `DATABASE_URL` with the name swapped to
-  `ticketing_system_test`. As a safety check, the tests refuse to run unless the
-  name contains "test" — because they drop that database, and we never want that
-  pointed at real data.
+A branch is a copy-on-write clone. It appears in about a second and costs
+nothing until something is written. Branch names carry a timestamp and a random
+suffix, so two people (or two CI jobs) running tests at the same moment never
+collide.
+
+A branch arrives as a *copy of production*, rows included, so the suite drops
+the schema and rebuilds it from the models before anything runs. Tests always
+see empty tables, and production data never reaches them.
+
+`NEON_BRANCH_TTL_MINUTES` is a 30 minute cap, so a killed run still gets its
+branch deleted. It must stay above the suite's runtime.
+
+**Local Docker — the escape hatch.** Uncomment `TEST_DATABASE_URL` in `.env`
+and start Docker:
+
+```bash
+docker compose up -d postgres
+```
+
+Now the suite never touches Neon. It drops and recreates that local database
+instead. Use this when you are offline, when Neon is down, or when you want a
+tight edit-run loop — every query in the Neon path crosses to Frankfurt, and a
+suite that takes seconds locally takes minutes over the network.
+
+Three things worth knowing:
+
+- The Neon path needs no name check. It only ever wipes a branch it created
+  seconds earlier. The local path *does* check: it refuses to run unless the
+  database name contains "test", because it drops that database and we never
+  want that pointed at real data.
+- CI uses the same branch-per-run pattern, via
+  `neondatabase/create-branch-action`. It creates the branch itself and passes
+  it in through `TEST_DATABASE_URL`, so the suite does not make a second one.
+  It needs two GitHub Secrets: `NEON_API_KEY` and `NEON_PROJECT_ID`.
 - The cascade-delete tests use raw SQL on purpose. If they went through the ORM,
   the test could pass even if the real database rule was missing. Raw SQL forces
   the actual database to prove it.
