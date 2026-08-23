@@ -13,7 +13,7 @@
 
 import { ApiError, analyticsMessages, analyticsStats, analyticsThread } from "./api.js";
 import { drawChart } from "./chart.js";
-import { loadAdmin, wireSignOut } from "./session.js";
+import { loadAdmin, wireReloadServer, wireSignOut } from "./session.js";
 
 const banner = document.getElementById("banner");
 const daysSelect = document.getElementById("days");
@@ -468,4 +468,5 @@ window.addEventListener("resize", () => {
 });
 
 wireSignOut();
+wireReloadServer();
 load();

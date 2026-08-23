@@ -4,7 +4,7 @@
 
 import { ApiError, getCurrentAdmin, getInfo, saveInfo } from "./api.js";
 import { createControllers } from "./fields.js";
-import { showAdmin, wireSignOut } from "./session.js";
+import { showAdmin, wireReloadServer, wireSignOut } from "./session.js";
 import { diff, mergeIntoPristine, setPristine } from "./state.js";
 import { CHANGE_EVENT } from "./widgets.js";
 
@@ -209,6 +209,12 @@ wireSignOut(() => {
   dirty = false;
   return true;
 });
+
+// `dirty` is left alone, unlike sign-out: reloading keeps you on the page with
+// the edits still unsaved, so the next action must warn again.
+wireReloadServer(
+  () => !dirty || window.confirm("You have unsaved changes. They will not be reloaded. Continue?"),
+);
 
 form.addEventListener("submit", onSubmit);
 form.addEventListener("input", updateDirty);

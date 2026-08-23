@@ -103,6 +103,33 @@ body::before {
   font-weight: 600;
 }
 
+/* Logo + wordmark. Flex rather than the default inline flow, because an inline
+   <img> sits on the text baseline -- which leaves the descender space below
+   the word and reads as the logo hanging too low. align-items: center lines
+   the two up on their centres instead. */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.logo {
+  /* Still sized by height, not width: the logo is portrait (360x558), so
+     setting width lets the height run away and stretch the whole topbar.
+
+     Height scales with the viewport, so the logo grows on a large monitor and
+     shrinks on a laptop.
+
+     clamp() rather than a bare `2vw`, which was the original bug: unbounded,
+     it hits ~10px on a phone and ~50px on an ultrawide, and the 18px wordmark
+     beside it never moves. The outer two terms are the guard rails -- never
+     below 22px, never above 34px -- and 1.6vw is what scales in between, so
+     it reaches each limit at roughly 1375px and 2125px wide. */
+  height: clamp(22px, 1.6vw, 34px);
+  width: auto;
+  display: block;
+}
+
 .topbar-actions {
   display: flex;
   align-items: center;
@@ -334,6 +361,33 @@ summary:focus-visible {
 
 .btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
+/* A square icon button. Same colours as .btn-quiet, but the label is an SVG
+   and the padding goes, so it reads as a tool beside the text buttons rather
+   than competing with them. 36px, not 44: the topbar is dense and this is a
+   rare action, so it does not need the full touch target the page buttons do.
+   The accessible name comes from aria-label, since there is no text. */
+.btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+}
+
+.btn-icon svg {
+  width: 17px;
+  height: 17px;
+  /* Inherits the button's colour, so the hover rule recolours the icon too
+     without a second selector. */
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 /* --- Chips -------------------------------------------------------------- */
 
 .chips {
@@ -551,13 +605,36 @@ summary:focus-visible {
 }
 
 .page-switch a {
-  padding: 4px 10px;
+  /* Square and icon-only. Flex centres the glyph in the box; the label lives
+     in title/aria-label rather than in the document. */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 26px;
+  padding: 0;
   border-radius: 4px;
-  font-size: 12px;
-  font-weight: 600;
+  /* color, not a fill on the svg: the glyph strokes with currentColor, so the
+     hover and active rules below recolour it. */
   color: var(--muted);
   text-decoration: none;
-  white-space: nowrap;
+}
+
+.page-switch svg {
+  /* Slightly larger than the icon+label version: with no words beside it the
+     glyph is the only thing identifying the page, so legibility beats
+     restraint. */
+  width: 16px;
+  height: 16px;
+  /* currentColor again: the muted -> heading -> crimson colour changes below
+     already move the text, and this makes the icon follow without repeating
+     any of those selectors. */
+  stroke: currentColor;
+  fill: none;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
 .page-switch a:hover { color: var(--heading); }
@@ -839,8 +916,10 @@ summary:focus-visible {
  * wider measure rather than the other two giving theirs up.
  */
 
+/* The page body goes wide for the charts; the topbar deliberately does not.
+   It is the same three items on every page, and a header that changes width
+   between tabs makes the nav jump under the pointer as you switch. */
 .page-wide { max-width: 1160px; }
-.topbar-inner-wide { max-width: 1160px; }
 
 /* --- Filters -------------------------------------------------------------- */
 

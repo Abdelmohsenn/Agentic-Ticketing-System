@@ -12,16 +12,29 @@
 
 <header class="topbar">
   <div class="topbar-inner">
-    <h1>ITI <span>Admin Panel</span></h1>
+    <h1 class="brand">
+      <img src="logo.png" alt="" class="logo">
+      <!-- <span>Admin Panel</span> -->
+    </h1>
 
     <nav class="page-switch" aria-label="Sections">
-      <a href="/">Institute information</a>
-      <a href="/documents" aria-current="page">Knowledge documents</a>
-      <a href="/analytics">Chat analytics</a>
+      <a href="/" title="Institute information" aria-label="Institute information"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V9l7-5 7 5v12"/><path d="M10 21v-6h4v6"/></svg></a>
+      <a href="/documents" aria-current="page" title="Knowledge documents" aria-label="Knowledge documents"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg></a>
+      <a href="/analytics" title="Chat analytics" aria-label="Chat analytics"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3v18h18"/><path d="M7 15l4-5 3 3 5-7"/></svg></a>
     </nav>
 
     <div class="topbar-actions">
       <span id="who" class="who"></span>
+      <!-- Icon-only: the topbar is dense and this is a rare action. `title`
+           gives the hover tooltip, `aria-label` the accessible name, and the
+           SVG is aria-hidden so it is not announced twice. -->
+      <button type="button" id="reload-server" class="btn btn-quiet btn-icon"
+              title="Reload every channel" aria-label="Reload every channel">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M21 12a9 9 0 1 1-2.64-6.36"/>
+          <path d="M21 3v6h-6"/>
+        </svg>
+      </button>
       <button type="button" id="signout" class="btn btn-quiet">Sign out</button>
     </div>
   </div>

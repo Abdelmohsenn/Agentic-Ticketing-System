@@ -50,3 +50,25 @@ export function wireSignOut(confirmLeave = () => true) {
     location.replace("/login");
   });
 }
+
+/**
+ * Wires the "Reload server" button.
+ *
+ * Confirmed rather than immediate: this restarts the assistant behind every
+ * channel -- WhatsApp, Messenger, email, voice and the web widget -- not just
+ * this panel. A misclick beside "Sign out" must not do that silently.
+ *
+ * `confirmLeave` composes as it does for sign-out -- unsaved edits matter here
+ * too, since a reload re-reads the YAML from disk and would miss them.
+ */
+export function wireReloadServer(confirmLeave = () => true) {
+  const button = document.getElementById("reload-server");
+  if (!button) return;
+
+  button.addEventListener("click", () => {
+    if (!confirmLeave()) return;
+    if (!window.confirm("Reload every channel? WhatsApp, Messenger, email, voice and the web chat all restart.")) return;
+
+    // Nothing is sent yet -- the button is markup and a confirmation only.
+  });
+}

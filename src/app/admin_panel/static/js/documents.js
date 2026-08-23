@@ -23,7 +23,7 @@ import {
   trackJob,
   uploadTrackDocument,
 } from "./api.js";
-import { loadAdmin, wireSignOut } from "./session.js";
+import { loadAdmin, wireReloadServer, wireSignOut } from "./session.js";
 
 const scopesEl = document.getElementById("scopes");
 const banner = document.getElementById("banner");
@@ -548,4 +548,5 @@ async function load() {
 }
 
 wireSignOut();
+wireReloadServer();
 load();
