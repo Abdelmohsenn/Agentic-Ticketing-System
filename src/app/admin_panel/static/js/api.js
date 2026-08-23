@@ -177,6 +177,11 @@ export function reingestKnowledgeBase() {
   return request("/admin/knowledge-base/reingest", { method: "POST" });
 }
 
+/** Restarts the channel servers. Takes tens of seconds -- see wireReloadServer. */
+export function reloadServers() {
+  return request("/admin/reload", { method: "POST" });
+}
+
 /** How the last knowledge-base re-ingest is getting on. */
 export function reingestJob() {
   return request("/admin/knowledge-base/reingest/job");

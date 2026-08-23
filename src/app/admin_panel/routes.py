@@ -8,6 +8,7 @@ import tempfile
 import yaml
 from fastapi import APIRouter, HTTPException, Request
 
+from app.admin_panel.reload_servers import reload_servers
 from app.admin_panel.schemas import ITIInfo, render_info
 from app.agent.prompts.system import INFO_YAML_PATH
 
@@ -161,3 +162,16 @@ async def update_info(payload: ITIInfo, request: Request) -> dict:
     logger.info("ITI info updated by %s: %s", editor, ", ".join(provided))
 
     return {**_saved_response(merged), "updated": list(provided)}
+
+
+@router.post("/reload")
+async def reload(request: Request) -> dict:
+    results = await reload_servers()
+
+    admin = getattr(request.state, "admin", None)
+    logger.info("Servers restarted by %s", admin["email"] if admin else "unknown")
+
+    return {
+        "ok": all(r.ok for r in results),
+        "servers": [{"name": r.name, "ok": r.ok, "detail": r.detail} for r in results],
+    }

@@ -6,7 +6,7 @@
  * #signout markup, and neither should own the other's copy of this.
  */
 
-import { getCurrentAdmin, logout } from "./api.js";
+import { getCurrentAdmin, logout, reloadServers } from "./api.js";
 
 /** Fills the "Signed in as ..." slot. */
 export function showAdmin(admin) {
@@ -65,10 +65,33 @@ export function wireReloadServer(confirmLeave = () => true) {
   const button = document.getElementById("reload-server");
   if (!button) return;
 
-  button.addEventListener("click", () => {
+  button.addEventListener("click", async () => {
     if (!confirmLeave()) return;
     if (!window.confirm("Reload every channel? WhatsApp, Messenger, email, voice and the web chat all restart.")) return;
 
-    // Nothing is sent yet -- the button is markup and a confirmation only.
+    // Disabled for the whole sweep: the servers are stopped and started one at
+    // a time and each is waited on, so this takes tens of seconds. A live
+    // button would let an impatient second click restart everything again
+    // mid-restart.
+    button.disabled = true;
+    const label = button.title;
+    button.title = "Restarting servers...";
+
+    try {
+      const result = await reloadServers();
+      const failed = result.servers.filter((s) => !s.ok);
+
+      window.alert(
+        failed.length
+          ? `Restarted ${result.servers.length - failed.length}/${result.servers.length}.\n\n` +
+            failed.map((s) => `${s.name}: ${s.detail}`).join("\n")
+          : `All ${result.servers.length} servers restarted.`,
+      );
+    } catch (error) {
+      window.alert(error.message);
+    } finally {
+      button.disabled = false;
+      button.title = label;
+    }
   });
 }
