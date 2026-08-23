@@ -255,6 +255,14 @@ class Settings(BaseSettings):
     # Generate one with:  python -c "import secrets; print(secrets.token_urlsafe(32))"
     admin_session_secret: str | None = None
 
+    # Where the panel finds each channel server. One port each, so every channel
+    # can run at once without a collision; the admin panel sits above them on
+    # 8050. Localhost defaults because that is where they run in development.
+    # The restart helper health-checks these after respawning a server.
+    whatsapp_url: str = "http://127.0.0.1:8000"
+    messenger_url: str = "http://127.0.0.1:8001"
+    voice_url: str = "http://127.0.0.1:8002"
+
     # Ragas evaluation, used by scripts/evaluate_rag.py and nothing else. The
     # judge model is kept apart from llm_provider so a score always comes from
     # the same model, whatever the app is pointed at. Ollama Cloud is hosted

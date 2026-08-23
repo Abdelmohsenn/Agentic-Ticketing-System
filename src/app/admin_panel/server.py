@@ -6,26 +6,14 @@ ITI information can be edited without starting the chat channels — and,
 more importantly, without exposing this on the same port as the public
 webhooks.
 
-Run it either as:
+Run it as:
     cd src && uv run uvicorn app.admin_panel.server:app --reload --port 8050
-or:
-    uv run python src/app/admin_panel/server.py
 
 The interactive form is at /docs — easier than curl for editing nineteen
 fields by hand.
 """
 
-import sys
 from pathlib import Path
-
-# Ensures `import app...` resolves when this file is executed directly
-# (python server.py) regardless of the current working directory. When
-# uvicorn imports this module by dotted path instead, `src` must already
-# be on sys.path (i.e. run uvicorn with cwd=src) -- that import happens
-# before this line ever runs.
-_SRC_DIR = Path(__file__).resolve().parents[2]
-if str(_SRC_DIR) not in sys.path:
-    sys.path.insert(0, str(_SRC_DIR))
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
@@ -129,9 +117,3 @@ app.mount(
     name="ui",
 )
 
-
-if __name__ == "__main__":
-    import uvicorn
-
-    # Port 8050 so this can run alongside the chat app on 8000.
-    uvicorn.run(app, host="0.0.0.0", port=8050)

@@ -12,8 +12,8 @@ is still a concept introduced.
 
 Run it:
 
-    uv run uvicorn app.channels.voice.server:app --app-dir src --reload
-    open http://localhost:8000/voice
+    uv run uvicorn app.channels.voice.server:app --app-dir src --reload --port 8002
+    open http://localhost:8002/voice
 
 Nothing here is imported by the rest of the app, so a missing GEMINI_API_KEY
 cannot break the text channels.

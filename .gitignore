@@ -70,3 +70,5 @@ src/app/agent/ITI_SBG.py
 
 data/uploaded_track_documents/
 data/kb_backups/
+# Server output from the admin panel's restart button.
+logs/

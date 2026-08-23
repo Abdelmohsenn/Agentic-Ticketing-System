@@ -53,17 +53,26 @@ docker compose down -v             # stop them and delete the data
 uv run main.py                     # interactive chat loop in the terminal
 ```
 
+Every server has its own port, so they can all run at once:
+
+| Port | Server |
+|------|--------------------|
+| 8000 | WhatsApp channel |
+| 8001 | Messenger channel |
+| 8002 | Voice channel |
+| 8050 | Admin panel |
+
 The Messenger webhook server:
 
 ```bash
-uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8010
+uv run --no-project --with fastapi --with uvicorn --with python-dotenv --with httpx uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8001
 ```
 
 Or, in two terminals:
 
 ```bash
-uv run uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8010  # terminal 1
-cloudflared tunnel --url http://127.0.0.1:8010                                          # terminal 2
+uv run uvicorn app.channels.messenger.server:app --app-dir src --host 127.0.0.1 --port 8001  # terminal 1
+cloudflared tunnel --url http://127.0.0.1:8001                                          # terminal 2
 ```
 
 ### The session summary worker
@@ -97,10 +106,10 @@ still get summarised; the ones they abandon just do not.
 Its own app. Every channel owns its server, so `/voice` exists only here.
 
 ```bash
-uv run uvicorn app.channels.voice.server:app --reload
+uv run uvicorn app.channels.voice.server:app --app-dir src --reload --port 8002
 ```
 
-Then open http://localhost:8000/voice and click Start call. Use headphones, or
+Then open http://localhost:8002/voice and click Start call. Use headphones, or
 the model hears itself through your speakers and interrupts its own sentence.
 
 Needs `GEMINI_API_KEY` in `.env` and Postgres up.
@@ -153,7 +162,7 @@ to, so the call simply ends.
 ### Exposing it publicly (Cloudflare tunnel)
 
 ```bash
-cloudflared tunnel --url http://localhost:8000 --logfile /tmp/cloudflared.log &
+cloudflared tunnel --url http://localhost:8000 --logfile /tmp/cloudflared.log &  # 8000 whatsapp, 8001 messenger
 grep "trycloudflare.com" /tmp/cloudflared.log | tail -2  # print the generated URL
 ```
 
@@ -166,7 +175,7 @@ pgrep -fl cloudflared
 pkill -f uvicorn                   # stop the web server
 pkill -f cloudflared               # stop the tunnel
 
-lsof -ti:8000                      # what is still holding port 8000
+lsof -ti:8000                      # what is still holding a port
 ```
 
 ### Database access
