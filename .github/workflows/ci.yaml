@@ -38,16 +38,19 @@ jobs:
       - name: Create .env from the template
         run: cp .env.example .env
 
-      # NEON_PARENT_BRANCH_ID is deliberately absent. Without it Neon branches
-      # from the project's default branch, so CI needs no third secret.
+      # NEON_PARENT_BRANCH_ID is required, not optional. Omitting it does
+      # create a branch, but Neon then returns it with no connection_uris and
+      # the run dies with nothing to connect to. Branching from an explicit
+      # parent is the path that returns one.
       #
-      # No TTL either. conftest deletes its own branch, and the step below
-      # catches the one case that cannot: a killed process. Waiting out a cap
-      # would be slower and less certain than deleting it here.
+      # No TTL. conftest deletes its own branch, and the step below catches the
+      # one case that cannot: a killed process. Waiting out a cap would be
+      # slower and less certain than deleting it here.
       - name: Run pytest with coverage
         env:
           NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
           NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          NEON_PARENT_BRANCH_ID: ${{ secrets.NEON_PARENT_BRANCH_ID }}
           NEON_BRANCH_ID_FILE: ${{ runner.temp }}/neon-branch-id
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
 

@@ -27,6 +27,7 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 
@@ -127,9 +128,11 @@ async def create_test_branch(
 ) -> NeonBranch:
     """Branch the parent, wait for it to be usable, return its URL.
 
-    `parent_branch_id` is optional. Omitted, Neon branches from the project's
-    default branch, which is what CI relies on: it means a workflow needs only
-    an API key and a project id, with no third secret naming a branch.
+    Pass `parent_branch_id`. Omitting it is accepted and Neon does create a
+    branch from the project's default, but the response then carries no
+    `connection_uris` and there is nothing to connect to. It stays optional in
+    the signature only so that failure is reported clearly rather than as a
+    missing argument.
     """
     payload: dict = {
         "branch": {"name": _branch_name()},
@@ -168,20 +171,33 @@ async def create_test_branch(
 
     branch = body["branch"]
 
-    # Paranoia that costs one comparison. Everything downstream of this call
-    # drops the schema of whatever it is handed, so returning the parent by
-    # mistake would wipe production.
-    if parent_branch_id and branch["id"] == parent_branch_id:
-        raise NeonBranchError(
-            f"Neon returned the parent branch {parent_branch_id} as the new branch"
-        )
+    # Everything from here can raise, and the branch already exists by now.
+    # Give it back before raising: the caller never learns the id, so nothing
+    # downstream can clean it up, and it would sit in the project until someone
+    # noticed. This leaked one branch before it was fixed.
+    try:
+        # Paranoia that costs one comparison. Everything downstream of this
+        # call drops the schema of whatever it is handed, so returning the
+        # parent by mistake would wipe production.
+        if parent_branch_id and branch["id"] == parent_branch_id:
+            raise NeonBranchError(
+                f"Neon returned the parent branch {parent_branch_id} as the new branch"
+            )
 
-    uris = body.get("connection_uris") or []
-    if not uris:
-        raise NeonBranchError(
-            f"branch {branch['id']} was created with no connection URI, "
-            "which usually means no read_write endpoint was provisioned"
-        )
+        uris = body.get("connection_uris") or []
+        if not uris:
+            raise NeonBranchError(
+                f"branch {branch['id']} came back with no connection URI. "
+                f"endpoints in the response: {body.get('endpoints')!r}. "
+                "Set NEON_PARENT_BRANCH_ID: branching from an explicit parent "
+                "is the path that returns one."
+            )
+    except NeonBranchError:
+        with suppress(Exception):
+            await delete_branch(
+                api_key=api_key, project_id=project_id, branch_id=branch["id"]
+            )
+        raise
 
     return NeonBranch(
         id=branch["id"],

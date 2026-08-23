@@ -4,8 +4,7 @@ Every run gets its own throwaway Postgres, and there are two ways to get one.
 
 **A Neon branch, the default.** The session asks the Neon API for a branch of
 the production branch, uses it, and deletes it at teardown. Driven by
-NEON_API_KEY and NEON_PROJECT_ID, plus NEON_PARENT_BRANCH_ID if you want a
-parent other than the project's default branch. Branch names carry a
+NEON_API_KEY, NEON_PROJECT_ID and NEON_PARENT_BRANCH_ID. Branch names carry a
 timestamp and a random suffix, so parallel runs never collide, and
 NEON_BRANCH_TTL_MINUTES asks Neon to expire the branch by itself if a run is
 killed before it can clean up. See `tests/neon_branch.py`.
@@ -217,15 +216,13 @@ async def test_db_url() -> AsyncIterator[str]:
     api_key = _setting("neon_api_key")
     project_id = _setting("neon_project_id")
 
-    # Optional. Absent, Neon branches from the project's default branch, which
-    # is how CI gets by with only the two secrets.
     parent_branch_id = _setting("neon_parent_branch_id")
 
-    if not (api_key and project_id):
+    if not (api_key and project_id and parent_branch_id):
         pytest.skip(
-            "no test database configured. Either set NEON_API_KEY and "
-            "NEON_PROJECT_ID to run on a throwaway Neon branch, or set "
-            "TEST_DATABASE_URL to a local one."
+            "no test database configured. Either set NEON_API_KEY, "
+            "NEON_PROJECT_ID and NEON_PARENT_BRANCH_ID to run on a throwaway "
+            "Neon branch, or set TEST_DATABASE_URL to a local one."
         )
 
     ttl = _setting("neon_branch_ttl_minutes")
