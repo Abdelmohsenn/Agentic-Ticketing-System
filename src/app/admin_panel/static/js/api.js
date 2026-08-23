@@ -177,9 +177,16 @@ export function reingestKnowledgeBase() {
   return request("/admin/knowledge-base/reingest", { method: "POST" });
 }
 
-/** Restarts the channel servers. Takes tens of seconds -- see wireReloadServer. */
-export function reloadServers() {
-  return request("/admin/reload", { method: "POST" });
+/** What every server is doing right now. Read-only. */
+export function serverStatuses() {
+  return request("/admin/servers");
+}
+
+/** Restarts one server, or all of them when `name` is omitted. Slow: the
+ *  server is stopped, started, and waited on until it answers. */
+export function reloadServers(name) {
+  const query = name ? `?name=${encodeURIComponent(name)}` : "";
+  return request(`/admin/reload${query}`, { method: "POST" });
 }
 
 /** How the last knowledge-base re-ingest is getting on. */

@@ -8,7 +8,7 @@ import tempfile
 import yaml
 from fastapi import APIRouter, HTTPException, Request
 
-from app.admin_panel.reload_servers import reload_servers
+from app.admin_panel.reload_servers import reload_servers, server_statuses
 from app.admin_panel.schemas import ITIInfo, render_info
 from app.agent.prompts.system import INFO_YAML_PATH
 
@@ -164,12 +164,32 @@ async def update_info(payload: ITIInfo, request: Request) -> dict:
     return {**_saved_response(merged), "updated": list(provided)}
 
 
+@router.get("/servers")
+async def servers() -> dict:
+    """What each server is doing right now. Starts and stops nothing."""
+    return {
+        "servers": [
+            {"name": s.name, "running": s.running, "healthy": s.healthy, "pids": s.pids}
+            for s in await server_statuses()
+        ]
+    }
+
+
 @router.post("/reload")
-async def reload(request: Request) -> dict:
-    results = await reload_servers()
+async def reload(request: Request, name: str | None = None) -> dict:
+    """Restart one server, or every server when `name` is omitted.
+
+    One at a time is the normal case from the panel: restarting WhatsApp
+    should not drop a voice call that happens to be in progress.
+    """
+    results = await reload_servers([name] if name else None)
+
+    if not results:
+        raise HTTPException(status_code=404, detail=f"No server named '{name}'.")
 
     admin = getattr(request.state, "admin", None)
-    logger.info("Servers restarted by %s", admin["email"] if admin else "unknown")
+    editor = admin["email"] if admin else "unknown"
+    logger.info("Restarted %s by %s", name or "all servers", editor)
 
     return {
         "ok": all(r.ok for r in results),

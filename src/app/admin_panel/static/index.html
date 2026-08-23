@@ -274,5 +274,17 @@
 </template>
 
 <script type="module" src="/js/main.js"></script>
+
+<!-- Populated by session.js when the topbar button is pressed. A native
+     <dialog> so focus trapping, Escape and the backdrop come from the browser. -->
+<dialog id="servers-dialog" class="servers-dialog">
+  <h2>Servers</h2>
+  <p class="servers-help">Each channel runs as its own process. Restarting one re-reads the prompts and ITI information for that channel only.</p>
+  <div id="servers-list"></div>
+  <p id="servers-note" class="servers-note"></p>
+  <div class="servers-actions">
+    <button type="button" id="servers-close" class="btn btn-quiet">Close</button>
+  </div>
+</dialog>
 </body>
 </html>

@@ -6,7 +6,7 @@
  * #signout markup, and neither should own the other's copy of this.
  */
 
-import { getCurrentAdmin, logout, reloadServers } from "./api.js";
+import { getCurrentAdmin, logout, reloadServers, serverStatuses } from "./api.js";
 
 /** Fills the "Signed in as ..." slot. */
 export function showAdmin(admin) {
@@ -52,46 +52,121 @@ export function wireSignOut(confirmLeave = () => true) {
 }
 
 /**
- * Wires the "Reload server" button.
+ * The servers dialog: one row per server, each with its own state and its own
+ * restart button.
  *
- * Confirmed rather than immediate: this restarts the assistant behind every
- * channel -- WhatsApp, Messenger, email, voice and the web widget -- not just
- * this panel. A misclick beside "Sign out" must not do that silently.
+ * Per-server rather than one "restart everything" button, because these are
+ * separate processes serving separate channels. Restarting WhatsApp should not
+ * drop a voice call that happens to be in progress.
  *
- * `confirmLeave` composes as it does for sign-out -- unsaved edits matter here
- * too, since a reload re-reads the YAML from disk and would miss them.
+ * A native <dialog>, so focus trapping, Escape-to-close and the backdrop come
+ * from the browser instead of being reimplemented here.
  */
+
+const _LABELS = {
+  whatsapp: "WhatsApp",
+  messenger: "Messenger",
+  voice: "Voice",
+  email: "Email",
+  streamlit: "Test UI",
+};
+
+/** running + healthy -> what to show. Kept apart from the rendering so the
+ *  three-state logic reads in one place: a process that is up but not
+ *  answering is the case worth seeing, and it is neither "up" nor "down". */
+function _state(server) {
+  if (!server.running) return { text: "Stopped", cls: "is-stopped" };
+  if (server.healthy === false) return { text: "Not responding", cls: "is-unhealthy" };
+  // healthy === null means the server has no endpoint to ask (email is a poll
+  // loop), so the process table is all the evidence there is.
+  return server.healthy === null
+    ? { text: "Running", cls: "is-running" }
+    : { text: "Healthy", cls: "is-running" };
+}
+
+function _row(server, onRestart) {
+  const { text, cls } = _state(server);
+
+  const row = document.createElement("div");
+  row.className = "server-row";
+
+  const name = document.createElement("span");
+  name.className = "server-name";
+  name.textContent = _LABELS[server.name] || server.name;
+
+  const status = document.createElement("span");
+  status.className = `server-state ${cls}`;
+  status.textContent = text;
+
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "btn btn-quiet btn-small";
+  button.textContent = server.running ? "Restart" : "Start";
+  button.addEventListener("click", () => onRestart(server.name, button));
+
+  row.append(name, status, button);
+  return row;
+}
+
 export function wireReloadServer(confirmLeave = () => true) {
   const button = document.getElementById("reload-server");
-  if (!button) return;
+  const dialog = document.getElementById("servers-dialog");
+  if (!button || !dialog) return;
 
-  button.addEventListener("click", async () => {
-    if (!confirmLeave()) return;
-    if (!window.confirm("Reload every channel? WhatsApp, Messenger, email, voice and the web chat all restart.")) return;
+  const list = dialog.querySelector("#servers-list");
+  const note = dialog.querySelector("#servers-note");
 
-    // Disabled for the whole sweep: the servers are stopped and started one at
-    // a time and each is waited on, so this takes tens of seconds. A live
-    // button would let an impatient second click restart everything again
-    // mid-restart.
-    button.disabled = true;
-    const label = button.title;
-    button.title = "Restarting servers...";
+  async function refresh() {
+    note.textContent = "";
+    list.replaceChildren(Object.assign(document.createElement("p"), {
+      className: "servers-loading",
+      textContent: "Checking...",
+    }));
 
     try {
-      const result = await reloadServers();
-      const failed = result.servers.filter((s) => !s.ok);
-
-      window.alert(
-        failed.length
-          ? `Restarted ${result.servers.length - failed.length}/${result.servers.length}.\n\n` +
-            failed.map((s) => `${s.name}: ${s.detail}`).join("\n")
-          : `All ${result.servers.length} servers restarted.`,
-      );
+      const { servers } = await serverStatuses();
+      list.replaceChildren(...servers.map((s) => _row(s, restart)));
     } catch (error) {
-      window.alert(error.message);
-    } finally {
-      button.disabled = false;
-      button.title = label;
+      list.replaceChildren();
+      note.textContent = error.message;
     }
+  }
+
+  async function restart(name, rowButton) {
+    if (!window.confirm(`Restart ${_LABELS[name] || name}? Anyone using it right now is disconnected.`)) {
+      return;
+    }
+
+    // Every button, not just this one: a restart takes tens of seconds and a
+    // second one starting mid-way would fight it for the port.
+    const buttons = [...list.querySelectorAll("button")];
+    buttons.forEach((b) => (b.disabled = true));
+    const label = rowButton.textContent;
+    rowButton.textContent = "Working...";
+    note.textContent = "";
+
+    try {
+      const result = await reloadServers(name);
+      const server = result.servers[0];
+      note.textContent = server ? `${_LABELS[name] || name}: ${server.detail}` : "";
+    } catch (error) {
+      note.textContent = error.message;
+    } finally {
+      rowButton.textContent = label;
+      buttons.forEach((b) => (b.disabled = false));
+      // Re-read rather than trust the result: the restart reports what it did,
+      // and this reports what is actually true afterwards.
+      await refresh();
+    }
+  }
+
+  button.addEventListener("click", () => {
+    // The information page uses this to warn about unsaved edits -- a reload
+    // re-reads the YAML from disk and would miss them.
+    if (!confirmLeave()) return;
+    dialog.showModal();
+    refresh();
   });
+
+  dialog.querySelector("#servers-close").addEventListener("click", () => dialog.close());
 }

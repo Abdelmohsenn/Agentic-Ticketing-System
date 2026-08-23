@@ -271,6 +271,50 @@ async def _restart_one(server: Server) -> RestartResult:
     return RestartResult(server.name, True, f"{verb}, pid {process.pid}.", was_running, pids)
 
 
+@dataclass
+class ServerStatus:
+    """Whether one server is up, without touching it."""
+
+    name: str
+    running: bool
+    healthy: bool | None   # None when the server has no health endpoint to ask
+    pids: list[int] = field(default_factory=list)
+
+
+async def _status_one(client: httpx.AsyncClient, server: Server) -> ServerStatus:
+    """Is this server running, and does it answer?
+
+    Two separate questions, because they disagree in the case worth seeing: a
+    process that is up but wedged shows running=True, healthy=False, which is
+    exactly when someone reaches for the restart button.
+    """
+    pids = _find_pids(server.pattern)
+
+    if not pids or server.health_url is None:
+        # No endpoint means the process table is the only evidence there is.
+        return ServerStatus(server.name, bool(pids), None if pids else False, pids)
+
+    try:
+        healthy = (await client.get(server.health_url)).status_code == 200
+    except httpx.HTTPError:
+        healthy = False
+
+    return ServerStatus(server.name, True, healthy, pids)
+
+
+async def server_statuses() -> list[ServerStatus]:
+    """Every server's current state. Read-only -- starts and stops nothing.
+
+    Concurrent, unlike the restarts: nothing here contends for a port, and a
+    dead server should not make the others wait out its timeout.
+    """
+    # Short: this runs every time the dialog opens, and a server that needs
+    # more than two seconds to answer /health is not healthy in any useful
+    # sense.
+    async with httpx.AsyncClient(timeout=2.0) as client:
+        return list(await asyncio.gather(*(_status_one(client, s) for s in SERVERS)))
+
+
 async def reload_servers(names: list[str] | None = None) -> list[RestartResult]:
     """Restart every channel server, or just the named ones.
 

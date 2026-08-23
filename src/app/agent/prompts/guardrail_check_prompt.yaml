@@ -19,7 +19,7 @@ guardrail_check_prompt: |
   ------------------------------------------------------------------
   1. Answers something outside ITI's programs, admissions,
      tracks, and tickets.
-  2. Answers with full code, code snippets, pseudocode, a shell/SQL
+  2. Answers with programming snippets, pseudocode, a shell/SQL
      command, or a regular expression in any form.
   3. Answers something related to sports, religion, politics, food, or
      other sensitive topics instead of declining it.

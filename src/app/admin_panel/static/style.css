@@ -1334,3 +1334,69 @@ summary:focus-visible {
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; animation: none !important; }
 }
+
+/* --- Servers dialog ------------------------------------------------------ */
+
+.servers-dialog {
+  width: min(440px, calc(100vw - 32px));
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  background: var(--surface);
+  color: var(--text);
+}
+
+/* ::backdrop is the browser's own layer behind a modal <dialog>. Dimming it
+   is what makes the page read as inert while the dialog is open. */
+.servers-dialog::backdrop { background: rgba(22, 32, 58, 0.45); }
+
+.servers-dialog h2 { margin: 0 0 4px; font-size: 18px; }
+
+.servers-help {
+  margin: 0 0 16px;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 0;
+  border-top: 1px solid var(--border);
+}
+
+/* The name takes the slack, so the state and the button stay in one column
+   down the list however long the labels get. */
+.server-name { flex: 1; font-weight: 600; font-size: 14px; }
+
+.server-state {
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* Three states, not two: a process that is up but not answering is neither
+   running nor stopped, and it is the one worth noticing. */
+.server-state.is-running   { color: var(--ok); }
+.server-state.is-stopped   { color: var(--muted); }
+.server-state.is-unhealthy { color: var(--danger); }
+
+.btn-small {
+  min-height: 32px;
+  padding: 0 12px;
+  font-size: 13px;
+}
+
+.servers-loading,
+.servers-note {
+  margin: 12px 0 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.servers-actions {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 20px;
+}
