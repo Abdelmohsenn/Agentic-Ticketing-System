@@ -314,11 +314,26 @@ def extract_json_chunks(path: Path) -> list[ChunkPair]:
 # ---------------------------------------------------------------------------
 
 
+async def _needs_embedding(session: AsyncSession, content_hash: str) -> bool:
+    """Read-only: is there anything to embed for this content?
+
+    A document already carrying this hash means `_persist_document` will report
+    "unchanged" whatever its path, so the embeddings would be thrown away. This
+    writes nothing and runs one query, so its transaction lasts milliseconds.
+
+    It does not make the decision, `_persist_document` still does. It only says
+    whether spending minutes of CPU first is worth it.
+    """
+    existing = await session.scalar(select(Document).where(Document.content_hash == content_hash))
+    return existing is None
+
+
 async def _persist_document(
     session: AsyncSession,
     path: Path,
     content_hash: str,
     chunk_pairs: list[ChunkPair],
+    embeddings: list[list[float]] | None = None,
 ) -> str:
     """Shared tail of every ingest path. Returns "ingested", "unchanged", or
     "skipped" for a source with no chunks to embed.
@@ -327,6 +342,15 @@ async def _persist_document(
     A source with no chunks (e.g. an empty file) is reported "skipped" and
     creates no Document row: an "ingested" document with zero chunks would
     occupy its path while contributing nothing to retrieval.
+
+    `embeddings` lets the caller do the embedding beforehand, outside any
+    transaction. Left as None it embeds here, which keeps the small callers
+    (and every test) working unchanged. `ingest_directory` passes them in,
+    because embedding a large file inside an open transaction is what breaks
+    against a managed Postgres. See the note there.
+
+    Either way the document row and all its chunks are written in one
+    transaction, so a document can never exist with no chunks under it.
     """
     if not chunk_pairs:
         return "skipped"
@@ -359,8 +383,9 @@ async def _persist_document(
         session.add(document)
         await session.flush()
 
-    texts = [content for content, _ in chunk_pairs]
-    embeddings = await get_embedding_provider().embed_documents(texts)
+    if embeddings is None:
+        texts = [content for content, _ in chunk_pairs]
+        embeddings = await get_embedding_provider().embed_documents(texts)
 
     # strict=True: if the embedder returns a different number of vectors than we
     # sent chunks, fail loudly instead of silently dropping the tail.
@@ -399,25 +424,68 @@ async def ingest_file(session: AsyncSession, path: Path) -> str:
     return await _persist_document(session, path, content_hash, chunk_pairs)
 
 
-async def ingest_json_file(session: AsyncSession, path: Path) -> str:
-    """Ingest one .json knowledge-base source.
+def read_json_source(path: Path) -> tuple[list[ChunkPair], str]:
+    """The chunks and content hash of one .json source. No database, no embedder.
 
     Hashes the raw bytes rather than the extracted text, so reformatting the
     file counts as a change and triggers a re-ingest.
+
+    Split out so `ingest_json_file` and `ingest_directory` cannot drift on how
+    a source is read or hashed.
     """
-    chunk_pairs = extract_json_chunks(path)
-    content_hash = hashlib.sha256(path.read_bytes()).hexdigest()
+    return extract_json_chunks(path), hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+async def ingest_json_file(session: AsyncSession, path: Path) -> str:
+    """Ingest one .json knowledge-base source into the caller's transaction.
+
+    Embeds inline, inside whatever transaction the caller has open. That is
+    fine for a handful of chunks. `ingest_directory` deliberately does not use
+    this, see the note there.
+    """
+    chunk_pairs, content_hash = read_json_source(path)
     return await _persist_document(session, path, content_hash, chunk_pairs)
 
 
 async def ingest_directory(directory: Path) -> dict[str, int]:
-    """Ingest all .json files in a directory, returning a summary of results."""
+    """Ingest all .json files in a directory, returning a summary of results.
+
+    Three phases per file, and the order is the whole point.
+
+    Embedding is minutes of CPU work. Doing it with a transaction open leaves
+    the database idle inside that transaction for the entire time, and a
+    managed Postgres hangs up on exactly that: Neon's
+    `idle_in_transaction_session_timeout` is five minutes, so a 435-chunk file
+    died on the commit with "connection is closed". Local Postgres ships with
+    that timeout disabled, which is why this only appeared after the move.
+
+    So: a millisecond read to see whether there is anything to do, then the
+    embedding with nothing held at all, then a short write.
+    """
     summary = {"ingested": 0, "unchanged": 0, "skipped": 0}
     container = get_container()
 
     for path in sorted(directory.glob("*.json")):
+        chunk_pairs, content_hash = read_json_source(path)
+        embeddings: list[list[float]] | None = None
+
+        if chunk_pairs:
+            # Phase 1. Read only, and closed again before the slow part starts.
+            async with container.session() as session:
+                needed = await _needs_embedding(session, content_hash)
+
+            # Phase 2. The slow part, outside every session on purpose.
+            if needed:
+                texts = [content for content, _ in chunk_pairs]
+                embeddings = await get_embedding_provider().embed_documents(texts)
+
+        # Phase 3. Seconds, not minutes. `embeddings` stays None when phase 1
+        # said the content is already stored, and _persist_document returns
+        # "unchanged" before it would ever reach the embedder.
         async with container.session() as session:
-            result = await ingest_json_file(session, path)
+            result = await _persist_document(
+                session, path, content_hash, chunk_pairs, embeddings=embeddings
+            )
 
         summary[result] += 1
         print(f"[{result}] {path.name}")
