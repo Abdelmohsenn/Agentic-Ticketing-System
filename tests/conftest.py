@@ -4,7 +4,8 @@ Every run gets its own throwaway Postgres, and there are two ways to get one.
 
 **A Neon branch, the default.** The session asks the Neon API for a branch of
 the production branch, uses it, and deletes it at teardown. Driven by
-NEON_API_KEY, NEON_PROJECT_ID and NEON_PARENT_BRANCH_ID. Branch names carry a
+NEON_API_KEY and NEON_PROJECT_ID, plus NEON_PARENT_BRANCH_ID if you want a
+parent other than the project's default branch. Branch names carry a
 timestamp and a random suffix, so parallel runs never collide, and
 NEON_BRANCH_TTL_MINUTES asks Neon to expire the branch by itself if a run is
 killed before it can clean up. See `tests/neon_branch.py`.
@@ -34,6 +35,7 @@ from __future__ import annotations
 import os
 import warnings
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 import pytest
 import pytest_asyncio
@@ -146,6 +148,31 @@ async def _drop_database(url: URL) -> None:
         await admin.dispose()
 
 
+def _record_branch_id(branch: NeonBranch) -> None:
+    """Write the branch id where an outside cleanup step can find it.
+
+    Teardown below deletes the branch itself, which covers a failing test.
+    What it cannot cover is the process being killed. CI points
+    NEON_BRANCH_ID_FILE at a path and deletes whatever it finds there with
+    `if: always()`, so a cancelled job still gives the branch back.
+
+    Absent, nothing is written and nothing changes.
+    """
+    path = os.environ.get("NEON_BRANCH_ID_FILE")
+    if not path:
+        return
+
+    try:
+        Path(path).write_text(branch.id, encoding="utf-8")
+    except OSError as exc:  # noqa: BLE001 - never fail a run over bookkeeping
+        warnings.warn(
+            f"could not write the branch id to {path}: {exc}. "
+            f"Branch {branch.name} ({branch.id}) will only be cleaned up by "
+            "this session's own teardown.",
+            stacklevel=2,
+        )
+
+
 async def _delete_quietly(branch: NeonBranch, *, api_key: str, project_id: str) -> None:
     """Delete the branch, warning loudly rather than failing the run.
 
@@ -189,13 +216,16 @@ async def test_db_url() -> AsyncIterator[str]:
 
     api_key = _setting("neon_api_key")
     project_id = _setting("neon_project_id")
+
+    # Optional. Absent, Neon branches from the project's default branch, which
+    # is how CI gets by with only the two secrets.
     parent_branch_id = _setting("neon_parent_branch_id")
 
-    if not (api_key and project_id and parent_branch_id):
+    if not (api_key and project_id):
         pytest.skip(
-            "no test database configured. Either set NEON_API_KEY, "
-            "NEON_PROJECT_ID and NEON_PARENT_BRANCH_ID to run on a throwaway "
-            "Neon branch, or set TEST_DATABASE_URL to a local one."
+            "no test database configured. Either set NEON_API_KEY and "
+            "NEON_PROJECT_ID to run on a throwaway Neon branch, or set "
+            "TEST_DATABASE_URL to a local one."
         )
 
     ttl = _setting("neon_branch_ttl_minutes")
@@ -205,6 +235,7 @@ async def test_db_url() -> AsyncIterator[str]:
         parent_branch_id=parent_branch_id,
         ttl_minutes=int(ttl) if ttl else None,
     )
+    _record_branch_id(branch)
 
     try:
         yield branch.url

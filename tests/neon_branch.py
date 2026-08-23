@@ -122,14 +122,22 @@ async def create_test_branch(
     *,
     api_key: str,
     project_id: str,
-    parent_branch_id: str,
+    parent_branch_id: str | None = None,
     ttl_minutes: int | None = None,
 ) -> NeonBranch:
-    """Branch `parent_branch_id`, wait for it to be usable, return its URL."""
+    """Branch the parent, wait for it to be usable, return its URL.
+
+    `parent_branch_id` is optional. Omitted, Neon branches from the project's
+    default branch, which is what CI relies on: it means a workflow needs only
+    an API key and a project id, with no third secret naming a branch.
+    """
     payload: dict = {
-        "branch": {"name": _branch_name(), "parent_id": parent_branch_id},
+        "branch": {"name": _branch_name()},
         "endpoints": [{"type": "read_write"}],
     }
+
+    if parent_branch_id:
+        payload["branch"]["parent_id"] = parent_branch_id
 
     if ttl_minutes:
         expires = datetime.now(UTC) + timedelta(minutes=ttl_minutes)
@@ -163,7 +171,7 @@ async def create_test_branch(
     # Paranoia that costs one comparison. Everything downstream of this call
     # drops the schema of whatever it is handed, so returning the parent by
     # mistake would wipe production.
-    if branch["id"] == parent_branch_id:
+    if parent_branch_id and branch["id"] == parent_branch_id:
         raise NeonBranchError(
             f"Neon returned the parent branch {parent_branch_id} as the new branch"
         )

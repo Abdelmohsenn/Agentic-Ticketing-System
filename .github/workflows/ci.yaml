@@ -1,5 +1,16 @@
 name: CI
 
+# The suite makes its own throwaway Neon branch, exactly as it does on a
+# laptop. There is no branch action here and no Postgres service container:
+# tests/conftest.py calls the Neon API, uses the branch, and deletes it at
+# teardown. NEON_BRANCH_TTL_MINUTES is the backstop for a runner that is
+# killed before teardown runs.
+#
+# One mechanism, and it is the one already proven locally. An earlier version
+# created the branch here and passed it in through TEST_DATABASE_URL, which
+# failed: that variable means "a database you own, drop and recreate it", and
+# its safety check rightly refused a branch whose database is called neondb.
+
 on: push
 
 jobs:
@@ -9,23 +20,6 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
-
-      - name: Create a Neon branch for this run
-        id: create_branch
-        uses: neondatabase/create-branch-action@v6
-        with:
-          project_id: ${{ secrets.NEON_PROJECT_ID }}
-          api_key: ${{ secrets.NEON_API_KEY }}
-          parent: production
-          branch_name: ci-${{ github.run_id }}-${{ github.run_attempt }}
-
-      - name: Rewrite the branch URL for asyncpg
-        id: url
-        run: |
-          raw='${{ steps.create_branch.outputs.db_url }}'
-          url="${raw%%\?*}"
-          echo "::add-mask::$url"
-          echo "asyncpg=postgresql+asyncpg://${url#*://}?ssl=require" >> "$GITHUB_OUTPUT"
 
       - name: Setup Python
         uses: actions/setup-python@v5
@@ -38,15 +32,46 @@ jobs:
       - name: Sync dependencies
         run: uv sync --group dev
 
+      # Placeholder DATABASE_URL and friends. Nothing in the suite connects
+      # through app settings; if something ever does, it fails here loudly
+      # rather than quietly reaching production.
       - name: Create .env from the template
         run: cp .env.example .env
 
+      # NEON_PARENT_BRANCH_ID is deliberately absent. Without it Neon branches
+      # from the project's default branch, so CI needs no third secret.
+      #
+      # No TTL either. conftest deletes its own branch, and the step below
+      # catches the one case that cannot: a killed process. Waiting out a cap
+      # would be slower and less certain than deleting it here.
       - name: Run pytest with coverage
         env:
-          TEST_DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
-          DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
-          ALEMBIC_DATABASE_URL: ${{ steps.url.outputs.asyncpg }}
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          NEON_BRANCH_ID_FILE: ${{ runner.temp }}/neon-branch-id
         run: uv run pytest tests/ -v --cov --cov-report=term-missing --cov-report=xml
+
+      # The branch is normally already gone, deleted by conftest's teardown, and
+      # Neon answers 404. This exists for the run that never got that far.
+      - name: Delete the test branch
+        if: always()
+        env:
+          NEON_API_KEY: ${{ secrets.NEON_API_KEY }}
+          NEON_PROJECT_ID: ${{ secrets.NEON_PROJECT_ID }}
+          BRANCH_ID_FILE: ${{ runner.temp }}/neon-branch-id
+        run: |
+          if [ ! -s "$BRANCH_ID_FILE" ]; then
+            echo "no branch was recorded, nothing to delete"
+            exit 0
+          fi
+          branch="$(cat "$BRANCH_ID_FILE")"
+          status=$(curl -sS -o /dev/null -w '%{http_code}' -X DELETE \
+            -H "Authorization: Bearer $NEON_API_KEY" \
+            "https://console.neon.tech/api/v2/projects/$NEON_PROJECT_ID/branches/$branch")
+          case "$status" in
+            200|201|404) echo "branch $branch is gone (HTTP $status)" ;;
+            *)           echo "could not delete branch $branch (HTTP $status)"; exit 1 ;;
+          esac
 
       - name: Coverage summary
         if: always()
@@ -63,11 +88,3 @@ jobs:
           name: coverage-xml
           path: coverage.xml
           retention-days: 14
-
-      - name: Delete the Neon branch
-        if: always()
-        uses: neondatabase/delete-branch-action@v3
-        with:
-          project_id: ${{ secrets.NEON_PROJECT_ID }}
-          api_key: ${{ secrets.NEON_API_KEY }}
-          branch: ci-${{ github.run_id }}-${{ github.run_attempt }}
