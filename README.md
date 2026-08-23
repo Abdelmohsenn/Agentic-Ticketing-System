@@ -419,9 +419,10 @@ uv run pytest
 Every run gets its own throwaway database, and there are **two ways** to get
 one. Both work. Pick whichever suits what you are doing.
 
-**Neon branch — the default.** With `NEON_API_KEY`, `NEON_PROJECT_ID` and
-`NEON_PARENT_BRANCH_ID` set and `TEST_DATABASE_URL` left commented, the suite
-asks Neon for a branch of production, uses it, and deletes it when it finishes.
+**Neon branch — the default.** With `NEON_API_KEY` and `NEON_PROJECT_ID` set
+and `TEST_DATABASE_URL` left commented, the suite asks Neon for a branch, uses
+it, and deletes it when it finishes. `NEON_PARENT_BRANCH_ID` is optional:
+without it Neon branches from the project's default branch.
 
 A branch is a copy-on-write clone. It appears in about a second and costs
 nothing until something is written. Branch names carry a timestamp and a random
@@ -453,10 +454,10 @@ Three things worth knowing:
   seconds earlier. The local path *does* check: it refuses to run unless the
   database name contains "test", because it drops that database and we never
   want that pointed at real data.
-- CI uses the same branch-per-run pattern, via
-  `neondatabase/create-branch-action`. It creates the branch itself and passes
-  it in through `TEST_DATABASE_URL`, so the suite does not make a second one.
-  It needs two GitHub Secrets: `NEON_API_KEY` and `NEON_PROJECT_ID`.
+- CI runs this exact code rather than a separate mechanism that could drift.
+  It sets `NEON_API_KEY` and `NEON_PROJECT_ID` from GitHub Secrets and lets the
+  suite make its own branch, plus one `if: always()` step that deletes the
+  branch if the job is killed before teardown runs.
 - The cascade-delete tests use raw SQL on purpose. If they went through the ORM,
   the test could pass even if the real database rule was missing. Raw SQL forces
   the actual database to prove it.
