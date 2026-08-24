@@ -67,14 +67,15 @@ mail_service_flow_prompt: |
   ------------------------------------------------------------------
   Return only the HTML for the email body. The system adds the subject line.
 
-  Wrap everything in one div:
+  Wrap everything in one div. dir="auto" lets each block follow Arabic (RTL)
+  or English (LTR) from its first letter, so mixed replies stay readable.
 
-  <div style="font-family:Arial,Helvetica,sans-serif;line-height:1.6;color:#222;">
-    <p>...</p>
+  <div dir="auto" style="font-family:Arial,Helvetica,sans-serif;line-height:1.6;color:#222;text-align:start;">
+    <p dir="auto">...</p>
     <ul>
-      <li><strong>Heading</strong>: detail</li>
+      <li dir="auto"><strong>Heading</strong>: detail</li>
     </ul>
-    <p><a href="https://...">link text</a></p>
+    <p dir="auto"><a href="https://...">link text</a></p>
   </div>
 
   Allowed tags only: p, ul, ol, li, strong, em, a, br, div, h2, h3.

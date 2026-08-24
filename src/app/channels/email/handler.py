@@ -18,6 +18,25 @@ ERROR_REPLY = (
     "<p>Sorry, something went wrong on our end. Please try again shortly.</p>"
 )
 
+# First strong character in a block picks RTL vs LTR. Without this, Arabic
+# replies render as LTR: periods land on the left and mixed English terms
+# shuffle through the sentence.
+_BLOCK_OPEN_RE = re.compile(r"<(p|li|h2|h3|div)(\s[^>]*)?>", re.IGNORECASE)
+_ARABIC_RE = re.compile(r"[\u0600-\u06FF]")
+_RLM = "\u200f"
+
+
+def _with_dir_auto(html: str) -> str:
+    """Put dir=auto on each block that does not already set dir."""
+
+    def repl(match: re.Match[str]) -> str:
+        tag, attrs = match.group(1), match.group(2) or ""
+        if re.search(r"\bdir\s*=", attrs, re.IGNORECASE):
+            return match.group(0)
+        return f'<{tag} dir="auto"{attrs}>'
+
+    return _BLOCK_OPEN_RE.sub(repl, html)
+
 
 def _normalize_html_body(body: str) -> str:
     """Accept the agent's HTML body; strip markdown fences if it wrapped them."""
@@ -27,8 +46,19 @@ def _normalize_html_body(body: str) -> str:
         text = re.sub(r"\s*```$", "", text)
         text = text.strip()
     if "<" in text and ">" in text:
-        return text
-    return f"<p>{html_lib.escape(text)}</p>"
+        return _with_dir_auto(text)
+    return _with_dir_auto(f"<p>{html_lib.escape(text)}</p>")
+
+
+def _bidi_plain(text: str) -> str:
+    """Mark Arabic lines RTL so plaintext clients do not LTR-shuffle them."""
+    lines = []
+    for line in text.split("\n"):
+        if _ARABIC_RE.search(line) and not line.startswith(_RLM):
+            lines.append(_RLM + line)
+        else:
+            lines.append(line)
+    return "\n".join(lines)
 
 
 def _html_to_plain(html_body: str) -> str:
@@ -36,7 +66,7 @@ def _html_to_plain(html_body: str) -> str:
     text = re.sub(r"(?i)</p>", "\n\n", text)
     text = re.sub(r"(?i)</li>", "\n", text)
     text = re.sub(r"<[^>]+>", "", text)
-    return html_lib.unescape(text).strip()
+    return _bidi_plain(html_lib.unescape(text).strip())
 
 
 class EmailService:
