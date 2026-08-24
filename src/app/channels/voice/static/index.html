@@ -80,6 +80,40 @@
   #meter.muted #meterFill { background: var(--warn); }
   body.muted header { box-shadow: inset 0 -2px 0 var(--warn); }
 
+  /* The mic hold. Deliberately louder than mute, and a different colour, because
+     this one is not your doing: the server stopped forwarding your voice and
+     you did not ask it to. Without a banner it is indistinguishable from the
+     model having crashed mid-sentence. */
+  #hold {
+    display: none; padding: 10px 22px; background: #3a2a12;
+    border-bottom: 1px solid #6b4a1c; color: var(--warn); font-size: 13px;
+  }
+  body.holding #hold { display: block; }
+  body.holding #meterFill { background: var(--bad) !important; }
+  #hold b { font-weight: 650; }
+
+  /* Anything that is somebody's personal record, or a number nobody is reading
+     right now. Both start hidden and are turned on from the header. */
+  .foldaway { display: none; }
+  body.show-profile #profileBox { display: block; }
+  body.show-timings .stat.timing { display: block; }
+
+  details#profileBox {
+    border-top: 1px solid var(--line); background: var(--panel);
+  }
+  details#profileBox > summary {
+    padding: 10px 22px; cursor: pointer; color: var(--dim); font-size: 12px;
+    list-style: none; user-select: none;
+  }
+  details#profileBox > summary::-webkit-details-marker { display: none; }
+  details#profileBox > summary::before { content: "▸ "; }
+  details#profileBox[open] > summary::before { content: "▾ "; }
+  #profile {
+    padding: 0 22px 14px; max-height: 30vh; overflow: auto; white-space: pre-wrap;
+    color: var(--ink); font-size: 12px; font-family: ui-monospace, Consolas, monospace;
+  }
+  #profile.none { color: var(--faint); }
+
   /* ---------------- transcript ---------------- */
   main { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); min-height: 0; }
   main.hidden { display: none; }
@@ -160,7 +194,12 @@
   </button>
   <button id="newCall" class="ghost">New call</button>
   <button id="toggleTx" class="ghost">Hide transcript</button>
+  <button id="toggleTiming" class="ghost">Show timings</button>
+  <button id="toggleProfile" class="ghost">Show summary</button>
 </header>
+
+<!-- Only visible while the server is dropping the caller's audio. -->
+<div id="hold"><b>Mic on hold.</b> <span id="holdWhy">opening a ticket</span> — nothing you say is reaching the model until this clears.</div>
 
 <main id="panes">
   <section id="youPane"><h2>Caller</h2></section>
@@ -168,13 +207,20 @@
 </main>
 
 <div id="stats">
-  <div class="stat"><b id="sReply">-</b><span>reply ms</span></div>
-  <div class="stat"><b id="sTool">-</b><span>tool ms</span></div>
-  <div class="stat"><b id="sEmbed">-</b><span>embed ms</span></div>
-  <div class="stat"><b id="sSearch">-</b><span>pgvector ms</span></div>
+  <div class="stat timing foldaway"><b id="sReply">-</b><span>reply ms</span></div>
+  <div class="stat timing foldaway"><b id="sTool">-</b><span>tool ms</span></div>
+  <div class="stat timing foldaway"><b id="sEmbed">-</b><span>embed ms</span></div>
+  <div class="stat timing foldaway"><b id="sSearch">-</b><span>pgvector ms</span></div>
   <div class="stat"><b id="sTurns">0</b><span>turns</span></div>
   <div class="stat"><b id="sTickets">0</b><span>tickets</span></div>
 </div>
+
+<!-- What the model was handed about this caller before it said a word. Hidden
+     until asked for: it is a real person's record, not a debug counter. -->
+<details id="profileBox" class="foldaway" open>
+  <summary>Summary handed to the model</summary>
+  <div id="profile" class="none">no call yet</div>
+</details>
 
 <details id="logbox" open>
   <summary>Event log</summary>
@@ -229,6 +275,7 @@ const playing = new Set();
 
 let speaking = false, silenceAt = 0, stoppedAt = null, awaiting = false;
 let muted = false;
+let holdActive = false, holdDrainTimer = null;
 let turns = 0, tickets = 0;
 let youTurn = null, botTurn = null;
 let timerId = null, startedAt = 0;
@@ -305,6 +352,8 @@ function clearCall() {
   el('timer').textContent = '00:00';
   el('caller').textContent = 'no call';
   el('caller').className = 'chip';
+  el('profile').textContent = 'no call yet';
+  el('profile').className = 'none';
 }
 
 // --- playback -------------------------------------------------------------
@@ -353,6 +402,12 @@ function onFrame(pcm) {
   for (let i = 0; i < pcm.length; i++) { const v = pcm[i] / 32768; sum += v * v; }
   const rms = Math.sqrt(sum / pcm.length);
   el('meterFill').style.width = Math.min(100, rms * 400) + '%';
+
+  // While the hold is on, nothing goes down the wire. The server drops frames
+  // during its half anyway; this covers the tail it cannot see, where the
+  // model finished GENERATING seconds ago but the browser is still PLAYING
+  // the answer out of its queue.
+  if (holdActive) return;
 
   if (rms > SPEECH_RMS) {
     speaking = true;
@@ -479,6 +534,11 @@ function stop() {
   playHead = 0;
   stopTimer();
   settleTurns();
+  // A call that ended mid-hold would otherwise leave the banner up for good,
+  // saying the mic is held on a call that no longer exists.
+  holdActive = false;
+  clearTimeout(holdDrainTimer);
+  document.body.classList.remove('holding');
   el('meterFill').style.width = '0%';
   el('mute').disabled = true;
   setMuted(false);
@@ -506,6 +566,29 @@ function handleEvent(msg) {
       // If create_ticket is missing here, the model never had it and any
       // ticket it claims to have opened was narrated, not done.
       log(`tools offered: ${(msg.tools || []).join(', ') || 'NONE'}`);
+
+      // The instruction is fixed at connect, so this is the only moment a
+      // summary can arrive. Empty is the normal case: an unknown number, or a
+      // known one whose owner has never finished a conversation with us.
+      if (msg.profile) {
+        el('profile').textContent = msg.profile;
+        el('profile').className = '';
+        log(`summary handed to the model: ${msg.profile.length} chars`);
+      } else {
+        el('profile').textContent = msg.caller_known
+          ? 'This caller is on our records but has no stored summary yet.'
+          : 'Unknown number, so no summary was looked up.';
+        el('profile').className = 'none';
+        log('no summary for this caller');
+      }
+      break;
+
+    // The server stopped forwarding the caller's audio, or started again.
+    // Worth a log line either way: a hold that never releases is the one
+    // failure this mechanism can cause, and it would otherwise look exactly
+    // like the model having gone quiet on its own.
+    case 'mic_hold':
+      setHold(!!msg.on, msg.reason);
       break;
 
     case 'user_text':
@@ -539,8 +622,27 @@ function handleEvent(msg) {
 
       if (msg.hits != null) {
         log(`rag: ${msg.hits} hits, ${msg.chars} chars, ${msg.total_ms} ms`, 'tool');
+      } else if (msg.found != null) {
+        // Reading tickets back. `match` is only present when a number was asked
+        // for, which is what tells "they named one that is not theirs" apart
+        // from "they have none at all".
+        if (msg.asked_for && msg.match === false) {
+          log(`ticket ${msg.asked_for} is NOT on this caller's record`, 'tool');
+        } else if (msg.asked_for) {
+          log(`ticket ${msg.asked_for} found (${msg.total_ms} ms)`, 'tool');
+        } else {
+          log(`listed ${msg.found} ticket(s) (${msg.total_ms} ms)`, 'tool');
+        }
       } else if (msg.refused != null) {
-        if (msg.refused) {
+        if (msg.duplicate) {
+          // The barge-in guard firing. This is the page telling you the model
+          // asked for the same ticket twice and Python stopped it, which is
+          // the whole point of the mic hold and worth seeing when it happens.
+          const why = msg.duplicate === 'in_flight'
+            ? 'one was already being filed'
+            : `only ${msg.since_last_s}s after the last one`;
+          log(`duplicate create_ticket BLOCKED: ${why}`, 'err');
+        } else if (msg.refused) {
           log(`ticket REFUSED (${msg.total_ms} ms)`, 'tool');
         } else {
           el('sTickets').textContent = ++tickets;
@@ -549,7 +651,7 @@ function handleEvent(msg) {
       } else if (msg.checked != null) {
         // Ground truth, straight from the server's own count. If this says 0
         // and she just gave someone a ticket number, that number was invented.
-        log(`check_ticket: ${msg.checked} really opened on this call`, 'tool');
+        log(`check_ticket_opened_on_this_call: ${msg.checked} really opened`, 'tool');
       } else if (msg.escalated) {
         log('escalation requested', 'tool');
       } else if (msg.ended) {
@@ -650,6 +752,69 @@ el('toggleTx').onclick = () => {
   const hidden = el('panes').classList.toggle('hidden');
   el('toggleTx').textContent = hidden ? 'Show transcript' : 'Hide transcript';
 };
+
+// Both start off. Timings are noise once you have stopped tuning latency, and
+// the summary is somebody's record, which should not be on screen by default
+// just because a demo happens to be running.
+//
+// Remembered per browser, so a preference survives the reload that editing a
+// prompt needs. localStorage throws outright in some privacy modes, so every
+// read and write is wrapped: a page that will not load because it could not
+// remember a checkbox is a bad trade.
+function remember(key, on) {
+  try { localStorage.setItem(key, on ? '1' : '0'); } catch (e) { /* private mode */ }
+}
+
+function recall(key) {
+  try { return localStorage.getItem(key) === '1'; } catch (e) { return false; }
+}
+
+function wireToggle(buttonId, bodyClass, storeKey, onLabel, offLabel) {
+  const apply = (on) => {
+    document.body.classList.toggle(bodyClass, on);
+    el(buttonId).classList.toggle('on', on);
+    el(buttonId).textContent = on ? onLabel : offLabel;
+  };
+
+  apply(recall(storeKey));
+
+  el(buttonId).onclick = () => {
+    const on = !document.body.classList.contains(bodyClass);
+    apply(on);
+    remember(storeKey, on);
+  };
+}
+
+wireToggle('toggleTiming', 'show-timings', 'voice.timings', 'Hide timings', 'Show timings');
+wireToggle('toggleProfile', 'show-profile', 'voice.profile', 'Hide summary', 'Show summary');
+
+function setHold(on, reason) {
+  if (on) {
+    holdActive = true;
+    clearTimeout(holdDrainTimer);
+    document.body.classList.add('holding');
+    el('holdWhy').textContent = reason || 'working';
+    log(`mic HELD (${reason || 'working'}), caller audio is being dropped`, 'tool');
+    return;
+  }
+
+  // The server is done, but done means GENERATED, not heard: the model writes
+  // its whole answer faster than real time, so the release lands seconds
+  // before the last chunk plays. Keep the mic shut until the queue drains, or
+  // the caller talks over an answer the model already considers finished.
+  const finish = () => {
+    holdActive = false;
+    document.body.classList.remove('holding');
+    // "timeout" means the turn never completed and the safety valve fired.
+    // That is a bug worth seeing in red, not a routine release.
+    log(`mic live again (${reason || 'done'})`, reason === 'timeout' ? 'err' : 'tool');
+  };
+  const drain = () => {
+    if (playing.size === 0) { finish(); return; }
+    holdDrainTimer = setTimeout(drain, 200);
+  };
+  drain();
+}
 </script>
 </body>
 </html>
