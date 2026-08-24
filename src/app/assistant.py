@@ -38,8 +38,9 @@ from app.agent.tools.definitions import TICKET_CREATED_PREFIX
 from app.core.config import get_settings
 from app.core.container import get_session
 from app.rag.embeddings.provider import get_embedding_provider
+from app.rag.retrieval.context import as_context, retrieve_chunks
 from app.rag.retrieval.pgvector import PgVectorRetriever
-from app.rag.retrieval.question_routing import detect_section_filter, detect_track_filter
+from app.summarizer.recall import PROFILE_FENCE_HEADER
 
 logger = logging.getLogger(__name__)
 
@@ -113,6 +114,31 @@ class RagTrace:
     guardrail_flagged_reply: str = ""
     guardrail_resent_reply: str = ""
 
+    # Every tool that ran on this turn, with what it handed back.
+    #
+    # Retrieval is only half of what a turn does, and on the ticket flow it is
+    # not the interesting half: the gate says NO for a national ID, a code and a
+    # set of contact details alike, so the panel went blank on exactly the turns
+    # worth watching. This is also the only way to see the standing profile
+    # arrive, since it rides back on `verify_otp`'s reply and is never spoken.
+    tools_used: list[str] = field(default_factory=list)
+    tool_results: list[tuple[str, str]] = field(default_factory=list)
+
+    @property
+    def profile_recalled(self) -> str:
+        """The fenced profile handed to the model on THIS turn, or "".
+
+        Found by looking for the fence in what the tools returned, rather than
+        by anything setting a flag. That means it reports what actually reached
+        the model: if the wiring breaks, this goes empty, which is the whole
+        question the panel exists to answer.
+        """
+        for _name, content in self.tool_results:
+            at = content.find(PROFILE_FENCE_HEADER)
+            if at != -1:
+                return content[at:]
+        return ""
+
     def _guardrail_line(self) -> str:
         if self.guardrail_verdict is None:
             return "guardrail:  not checked"
@@ -129,16 +155,64 @@ class RagTrace:
         ]
         return "\n".join(lines)
 
-    def as_text(self) -> str:
+    def _tools_section(self) -> str:
+        """What ran, and what it said back.
+
+        Clipped, because a `get_my_tickets` reply is a whole history and this is
+        meant to be readable at a glance. The profile is exempt and printed
+        whole by `_summary_section`, since checking it is the point.
+        """
+        if not self.tools_used:
+            return "tools:      none"
+
+        lines = [f"tools:      {', '.join(self.tools_used)}"]
+        for name, content in self.tool_results:
+            flat = " ".join(content.split())
+            if len(flat) > 300:
+                flat = f"{flat[:300]}... [{len(content)} chars]"
+            lines.append(f"  {name} -> {flat}")
+        return "\n".join(lines)
+
+    def _summary_section(self) -> str:
+        """Whether this turn is the one that handed over the standing profile.
+
+        Printed in full and never clipped. "Did the summary actually reach the
+        model, and on which turn" is unanswerable from the reply text alone,
+        because the model is told in the same breath never to mention it.
+        """
+        profile = self.profile_recalled
+        if not profile:
+            return (
+                "summary:    not handed over on this turn\n"
+                "            (it rides back on verify_otp, once, the moment a "
+                "code is accepted)"
+            )
+
+        return f"summary:    HANDED OVER, {len(profile)} chars\n\n{profile}"
+
+    def as_text(self, *, timings: bool = True, summary: bool = True) -> str:
+        """The panel, as one block of text.
+
+        The two flags exist because this is read while doing two different jobs.
+        Tuning latency, the milliseconds are the point; checking a ticket flow,
+        they are four numbers between you and the line you came for. And the
+        summary is somebody's record, which does not belong on screen by default
+        during a demo. Both default to on, so every other caller is unchanged.
+        """
+        gate_ms = f"  ({self.gate_ms:.0f} ms)" if timings else ""
         lines = [
             f"question:   {self.question}",
             f"gate:       {'YES, retrieving' if self.gate else 'NO, skipped retrieval'}"
-            f"  ({self.gate_ms:.0f} ms)",
+            f"{gate_ms}",
         ]
 
         if not self.gate:
-            lines.append(f"total:      {self.total_ms:.0f} ms")
+            if timings:
+                lines.append(f"total:      {self.total_ms:.0f} ms")
             lines.append(self._guardrail_line())
+            lines.append(self._tools_section())
+            if summary:
+                lines.append(self._summary_section())
             lines.append(
                 "\nNo retrieval on purpose. The gate judged this message not to "
                 "need the knowledge base (a greeting, an OTP code, a ticket "
@@ -151,11 +225,19 @@ class RagTrace:
         lines += [
             f"rewritten:  {self.rewritten_query}",
             f"filters:    {self.filters or 'none'}",
-            f"retrieval:  {self.retrieval_ms:.0f} ms",
-            f"total:      {self.total_ms:.0f} ms",
+        ]
+        if timings:
+            lines += [
+                f"retrieval:  {self.retrieval_ms:.0f} ms",
+                f"total:      {self.total_ms:.0f} ms",
+            ]
+        lines += [
             f"context:    {self.context_chars} chars in {len(self.chunks)} chunk(s)",
             self._guardrail_line(),
+            self._tools_section(),
         ]
+        if summary:
+            lines.append(self._summary_section())
         if self.error:
             lines.append(f"ERROR:      {self.error}")
 
@@ -192,9 +274,13 @@ class AgentTurn:
     text: str
     tools_used: list[str] = field(default_factory=list)
     escalated: bool = False
+    # (name, what it returned) per tool, for the debug panel only. Nothing
+    # downstream branches on it, and it is never logged or stored: one of these
+    # strings can carry a person's whole standing profile.
+    tool_results: list[tuple[str, str]] = field(default_factory=list)
 
 
-def _tools_from(messages: list) -> tuple[list[str], bool]:
+def _tools_from(messages: list) -> tuple[list[str], bool, list[tuple[str, str]]]:
     """Read the tool names and the escalation flag out of one agent run.
 
     Reads `ToolMessage`s -- the tool *results* -- rather than the `tool_calls`
@@ -203,19 +289,22 @@ def _tools_from(messages: list) -> tuple[list[str], bool]:
     that rejection never produces a result message.
     """
     names: list[str] = []
+    results: list[tuple[str, str]] = []
     escalated = False
 
     for message in messages:
         if not isinstance(message, ToolMessage):
             continue
         name = message.name or "unknown"
+        content = str(message.content)
         names.append(name)
+        results.append((name, content))
         # The tool returns a string for success, for a Zoho error, and for a
         # refusal alike. Only the success prefix means a ticket now exists.
-        if name == "create_ticket" and str(message.content).startswith(TICKET_CREATED_PREFIX):
+        if name == "create_ticket" and content.startswith(TICKET_CREATED_PREFIX):
             escalated = True
 
-    return names, escalated
+    return names, escalated, results
 
 
 class ITI_Assistant:
@@ -256,55 +345,18 @@ class ITI_Assistant:
         top_k = self.settings.top_k
         query_vec = await get_embedding_provider().embed_query(question)
 
-        # Hybrid rather than pure cosine: a literal phrase like "Fundamental
-        # Courses" still ranks under ts_rank inside a long chunk where the
-        # embedding has averaged it away. The raw question goes to the keyword
-        # half, the vector to the dense half, and the two are fused by rank.
-        #
-        # Scoped by track and section where the question names one. Every chunk
-        # carries the same four-line header, so sections from unrelated tracks
-        # score within a few hundredths of the right ones and crowd them out —
-        # filtering first drops the candidate pool from 320 chunks to that
-        # track's 10, which ranking alone cannot do.
+        # The hybrid search, the track and section filters and the widening
+        # loop all live in `retrieve_chunks` now, because the voice channel had
+        # its own copy that was quietly weaker: vector only, no filters. Two
+        # copies is how a caller gets told we have no information on something
+        # chat answers correctly. There is one copy.
         async for session in get_session():
-            retriever = PgVectorRetriever(session)
-
-            filters = await detect_track_filter(retriever, question) or {}
-            section = detect_section_filter(question)
-            if section:
-                filters["section"] = section
-
-            results = await retriever.search_hybrid(
-                query_vec, question, top_k=top_k, filters=filters or None
+            results, filters = await retrieve_chunks(
+                PgVectorRetriever(session), query_vec, question, top_k
             )
 
-            # The filters are a ranking aid, not a quota. A track and section
-            # together only ever match a handful of chunks -- "Cyber Security"
-            # plus "Certifications" is two in the whole store -- so scoping
-            # alone returns far fewer than top_k. Widen in steps until there
-            # are enough: drop the section first, keeping the track, then drop
-            # the filters entirely. Earlier, more precisely scoped results keep
-            # their position at the front; later passes only top up the tail.
-            if len(results) < top_k:
-                widened = [f for f in ({"track": filters["track"]} if "track" in filters else None, None)
-                           if f != filters]
-                for fallback in widened:
-                    if len(results) >= top_k:
-                        break
-                    logger.info(
-                        "Only %d chunk(s) under %s; widening to %s",
-                        len(results),
-                        filters or "no filter",
-                        fallback or "no filter",
-                    )
-                    seen = {r.chunk_id for r in results}
-                    extra = await retriever.search_hybrid(
-                        query_vec, question, top_k=top_k, filters=fallback
-                    )
-                    results += [r for r in extra if r.chunk_id not in seen][: top_k - len(results)]
-
         if trace is not None:
-            trace.filters = filters or None
+            trace.filters = filters
             trace.chunks = [
                 (
                     str(r.metadata.get("title")),
@@ -314,10 +366,7 @@ class ITI_Assistant:
                 for r in results
             ]
 
-        if not results:
-            return ""
-
-        return "\n\n".join(f"[{r.metadata.get('title')}] {r.content}" for r in results)
+        return as_context(results)
 
     async def _invoke_agent(
         self,
@@ -353,8 +402,13 @@ class ITI_Assistant:
             return AgentTurn(text=_TOOL_CALL_FAILED_MESSAGE)
 
         messages = response["messages"]
-        tools_used, escalated = _tools_from(messages)
-        return AgentTurn(text=messages[-1].content, tools_used=tools_used, escalated=escalated)
+        tools_used, escalated, tool_results = _tools_from(messages)
+        return AgentTurn(
+            text=messages[-1].content,
+            tools_used=tools_used,
+            escalated=escalated,
+            tool_results=tool_results,
+        )
 
     async def answer(
         self,
@@ -416,6 +470,12 @@ class ITI_Assistant:
             caller_phone=caller.phone if caller else None,
         )
         answer = turn.text
+        # Recorded from the FIRST agent run, before any guardrail resend. The
+        # resend re-answers the same message and can call the same tools again;
+        # keeping the first run's results is what makes the panel show the turn
+        # the profile actually arrived on rather than a second copy of it.
+        trace.tools_used = list(turn.tools_used)
+        trace.tool_results = list(turn.tool_results)
 
         # One independent review pass on the draft before it enters history, gets
         # logged, or goes back to the user. Not a loop: if the reviewer flags the
