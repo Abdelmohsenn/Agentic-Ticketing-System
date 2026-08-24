@@ -216,36 +216,65 @@ class Settings(BaseSettings):
     # Separate from gemini_llm_api_key above by design.
     gemini_api_key: str | None = None
 
-    # Everything below is a tuning knob for the voice spike. They live here
+    # Everything below is a tuning knob for the voice channel. They live here
     # rather than in the voice module so that .env stays the one place you
-    # change behaviour. Each default is explained in .env.example.
-    voice_model: str = "gemini-3.1-flash-live-preview"
-    voice_name: str = "Kore"
-    voice_temperature: float = 0.3
+    # change behaviour, and none of them carries a default for the same reason
+    # the REQUIRED half does not: a number nobody chose, that you cannot find
+    # when it turns out to be wrong, is worse than a startup error naming it.
+    # What each one is for is explained in .env.example.
+    voice_model: str
+    voice_name: str
+    voice_temperature: float
     # minimal | low | medium | high, or blank to send no field and leave the
-    # model on its own default of `minimal`. That default is tuned for latency
-    # and is the wrong one here: under it the model narrates tool calls it
-    # never makes. See the note in .env.example.
-    voice_thinking_level: str = "low"
+    # model on its own default of `minimal`. That one is tuned for latency and
+    # is the wrong choice here: under it the model narrates tool calls it never
+    # makes. See the note in .env.example.
+    voice_thinking_level: str
     # How eager the model is to decide you started and stopped speaking.
-    voice_vad_start_sensitivity: str = "START_SENSITIVITY_HIGH"
-    voice_vad_end_sensitivity: str = "END_SENSITIVITY_LOW"
+    voice_vad_start_sensitivity: str
+    voice_vad_end_sensitivity: str
     # Audio kept from before speech was detected. Too low clips your first
     # syllable, which is brutal in Arabic where it is often a whole word.
-    voice_vad_prefix_padding_ms: int = 300
+    voice_vad_prefix_padding_ms: int
     # The single most important number here. Below ~500 the bot talks over
     # people who pause mid-sentence, which Egyptian speakers do constantly.
-    voice_vad_silence_duration_ms: int = 800
+    voice_vad_silence_duration_ms: int
     # Deliberately below TOP_K. Ten chunks is a lot of text for a model that
     # has to start speaking within a second, and the tool call is synchronous.
-    voice_top_k: int = 5
+    voice_top_k: int
 
     # Hang up on a call nobody is speaking on. A browser tab left open holds a
     # Live session, billed per minute, until Google's own limit. Measured from
     # the last thing either side actually said, not from the last audio frame:
     # a microphone streams a silent room just as busily as a conversation.
     # 0 disables it.
-    voice_idle_timeout_seconds: int = 40
+    voice_idle_timeout_seconds: int
+
+    # How long after a ticket lands a second create_ticket is refused without
+    # ever reaching Zoho. This catches the model firing twice at itself after a
+    # barge-in, not a caller who genuinely wants a second ticket: before she may
+    # file, they have to describe the new problem and agree to her summary of it
+    # out loud, which takes far longer than this.
+    voice_ticket_duplicate_window_seconds: int
+    # The safety valve on the mic hold, and it should never fire. While a ticket
+    # is being filed the caller's audio is not forwarded to Gemini, so nothing
+    # they say can cancel the turn. If Zoho hangs and the turn never completes,
+    # this is what gives them their voice back rather than leaving them talking
+    # into a line that cannot hear them. Set above Zoho's own 30s request
+    # timeout and you mute someone for half a minute; below it, this can release
+    # while the tool is still working, which is survivable because the in-flight
+    # flag still blocks a second ticket.
+    voice_ticket_lock_timeout_seconds: int
+    # How many tickets she reads ALOUD unprompted when asked for "my tickets".
+    # Five is about what a person can hold in their head off a phone call. The
+    # model is handed the whole fetched list either way, so any ticket can be
+    # asked about; this only paces what gets spoken.
+    voice_ticket_list_limit: int
+    # How many tickets one call can see at all. The by-number lookup and the
+    # list handed to the model are the same fetch, this deep, and anything
+    # older is invisible to the call. Zoho's search API returns at most 100
+    # per request, so 100 is a caller's whole history in practice.
+    voice_ticket_lookup_limit: int
     # Signs the admin panel's session cookies. Optional here so the chat app,
     # main.py and the tests keep starting without it; the panel itself refuses
     # to serve a page until it is set, and says so. A default would be worse
