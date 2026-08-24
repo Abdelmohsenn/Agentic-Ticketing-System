@@ -188,11 +188,26 @@ class SummaryPlan:
     total_count: int
 
 
-async def plan_summary(session: AsyncSession, *, thread_id: str) -> SummaryPlan | None:
+async def plan_summary(
+    session: AsyncSession, *, thread_id: str, national_id: str | None = None
+) -> SummaryPlan | None:
     """Read half. Returns None when this thread is not worth a model call.
 
     Reads only, so its transaction is short. The ordinary outcomes are an
-    unverified thread and one with too little new said on it.
+    unattributable thread and one with too little new said on it.
+
+    `national_id` is for a channel that already knows, and today that means
+    voice. `resolve_user` below works by finding a 14-digit number in what the
+    user typed, and on a phone call nobody says their national ID out loud:
+    they are identified by the number they rang from, before a word is spoken.
+    So every voice call was silently unattributable and none was ever
+    summarised. Passing the id in is the whole fix.
+
+    It is not a way round any check. The caller supplies an id it resolved from
+    ITI's own records, and a summary grants no access to anything -- see the
+    note at the top of this module on attribution being by existence in `users`
+    rather than by OTP. An id with no `users` row still fails, in
+    `save_summary`, where it belongs.
     """
     settings = get_settings()
 
@@ -202,7 +217,8 @@ async def plan_summary(session: AsyncSession, *, thread_id: str) -> SummaryPlan 
     if not rows:
         return None
 
-    national_id = await resolve_user(session, rows)
+    if national_id is None:
+        national_id = await resolve_user(session, rows)
     if national_id is None:
         logger.debug("Thread %s names no user on file; nothing to summarise", thread_id)
         return None
