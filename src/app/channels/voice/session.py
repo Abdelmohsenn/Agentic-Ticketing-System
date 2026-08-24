@@ -33,6 +33,7 @@ from app.channels.voice.prompt_loader import build_system_instruction
 from app.channels.voice.tools import (
     CREATE_TICKET_TOOL_NAME,
     FUNCTION_DECLARATIONS,
+    GET_MY_TICKETS_TOOL_NAME,
     RAG_TOOL_NAME,
     CallState,
     run_tool,
@@ -40,6 +41,18 @@ from app.channels.voice.tools import (
 from app.core.config import Settings
 
 logger = logging.getLogger(__name__)
+
+# The tools that hold the caller's mic while they run, and what the page shows
+# for each. Both go to Zoho, which answers in seconds, not milliseconds, and a
+# barge-in into that silence cancels the model's turn. For a write that meant
+# duplicate tickets; for a read it means the answer the caller is waiting for
+# dies mid-lookup and the model starts over. The knowledge base is deliberately
+# NOT here: it answers fast, and someone changing their question mid-search is
+# allowed to.
+_MIC_HOLD_TOOLS = {
+    CREATE_TICKET_TOOL_NAME: "opening a ticket",
+    GET_MY_TICKETS_TOOL_NAME: "checking tickets",
+}
 
 
 class VoiceConfigError(RuntimeError):
@@ -57,7 +70,7 @@ class _CallOver(Exception):
     """
 
 
-def build_live_config(settings: Settings, caller: Caller) -> dict[str, Any]:
+def build_live_config(settings: Settings, caller: Caller, profile: str = "") -> dict[str, Any]:
     """The tuning surface, assembled from .env in one place.
 
     Dicts rather than `types.LiveConnectConfig` deliberately. The Live API is in
@@ -65,13 +78,16 @@ def build_live_config(settings: Settings, caller: Caller) -> dict[str, Any]:
     bumps that rename a class.
 
     The instruction is built per call, because who is on the line changes what
-    this agent is allowed to do and there is no way to tell it later.
+    this agent is allowed to do and there is no way to tell it later. `profile`
+    is the same story and is why it has to arrive here rather than being fetched
+    when it is first needed: there is no second chance to tell a Live session
+    anything.
     """
     config: dict[str, Any] = {
         # AUDIO only. The API rejects asking for AUDIO and TEXT together, which
         # is why the transcription fields below exist at all.
         "response_modalities": ["AUDIO"],
-        "system_instruction": build_system_instruction(caller),
+        "system_instruction": build_system_instruction(caller, profile),
         "temperature": settings.voice_temperature,
         # These two are the whole reason you can read what was said. Without
         # them you get audio and no idea what the model heard.
@@ -109,13 +125,24 @@ def build_live_config(settings: Settings, caller: Caller) -> dict[str, Any]:
 class VoiceSession:
     """One call. Owns the browser socket and the Gemini socket together."""
 
-    def __init__(self, websocket: WebSocket, settings: Settings, caller: Caller) -> None:
+    def __init__(
+        self,
+        websocket: WebSocket,
+        settings: Settings,
+        caller: Caller,
+        profile: str = "",
+    ) -> None:
         self._ws = websocket
         self._settings = settings
         # Resolved before the session opened, so the greeting can use their
         # name and an unknown number is handled in the first sentence rather
         # than after a minute of describing a problem we cannot file.
         self._caller = caller
+        # What we already know about them, fenced, or "" for a caller we cannot
+        # place or who has no history yet. Kept on the session as well as spliced
+        # into the instruction, purely so the debug page can show what the model
+        # was given.
+        self._profile = profile
         self._turn_started: float | None = None
         # Reset at the start of every turn, so the latency stat measures the
         # first audio byte of each answer rather than only the first answer.
@@ -147,6 +174,28 @@ class VoiceSession:
         self._question_parts: list[str] = []
         self._answer_parts: list[str] = []
 
+        # While this is set, the caller's audio is read off the browser socket
+        # and dropped instead of being forwarded to Gemini.
+        #
+        # This is the fix for the worst thing this channel does. Filing a ticket
+        # is a synchronous tool call: the model announces it, stops talking, and
+        # waits. If the caller says anything into that gap, Gemini's own VAD
+        # calls it a barge-in and cancels the turn, and the tool call that was
+        # about to be sent never is. The caller has been told their ticket is
+        # open and no ticket exists, which they cannot check and will not find
+        # out until they miss the deadline they rang about. The other shape of
+        # the same bug is the model starting over and filing two or three.
+        #
+        # So for those few seconds Gemini simply does not hear the room. There
+        # is nothing to interrupt, and the sequence finishes.
+        #
+        # `_hold_deadline` is the safety valve. Muting a caller is a serious
+        # thing to do and every path that sets this must have one that clears
+        # it; the deadline is what covers the paths nobody thought of, like Zoho
+        # never answering at all.
+        self._mic_held = False
+        self._hold_deadline = 0.0
+
         # What this turn's tools did, which is how a voice turn gets classified
         # for the inquiry log. There is no RAG gate on this channel and there
         # does not need to be one: the model reaches the knowledge base through
@@ -165,17 +214,29 @@ class VoiceSession:
             )
 
         client = genai.Client(api_key=self._settings.gemini_api_key)
-        config = build_live_config(self._settings, self._caller)
+        config = build_live_config(self._settings, self._caller, self._profile)
         model = self._settings.voice_model
 
         logger.info(
-            "Voice session %s opening on %s (voice=%s, caller=%s)",
+            "Voice session %s opening on %s (voice=%s, caller=%s, profile=%s)",
             self._thread_id,
             model,
             self._settings.voice_name,
             "known" if self._caller.is_known else "unknown",
+            f"{len(self._profile)} chars" if self._profile else "none",
         )
 
+        try:
+            await self._run_call(client, model, config)
+        finally:
+            # Every ending, not just the polite one. A goodbye, the watchdog
+            # deciding the line was abandoned, a handover, or the browser tab
+            # closing all land here, and all of them are a conversation that is
+            # over. Putting this on `end_call` alone would summarise only the
+            # callers who said goodbye properly, which is not most of them.
+            await self._write_summary()
+
+    async def _run_call(self, client: Any, model: str, config: dict[str, Any]) -> None:
         async with client.aio.live.connect(model=model, config=config) as session:
             await self._emit(
                 "ready",
@@ -192,6 +253,14 @@ class VoiceSession:
                     # "did it even have that tool?", and guessing at the answer
                     # costs more than printing it.
                     "tools": [d["name"] for d in FUNCTION_DECLARATIONS],
+                    # The standing profile, exactly as spliced into the
+                    # instruction, or "" when there is none. The page keeps it
+                    # behind a toggle that starts hidden: this is a real
+                    # person's record and it should not be sitting on screen
+                    # behind whoever walks past during a demo. It is here
+                    # because "is the summary reaching the model?" is otherwise
+                    # unanswerable without reading the server log.
+                    "profile": self._profile,
                 },
             )
 
@@ -214,6 +283,58 @@ class VoiceSession:
                     task.result()
             except _CallOver as over:
                 logger.info("Voice session %s ended (%s)", self._thread_id, over)
+
+    async def _write_summary(self) -> None:
+        """Fold this call into the caller's standing profile.
+
+        The voice twin of `end_chat_session`, and it exists because the sweeper
+        cannot do this one. Attribution there is a regex for a national ID in
+        what the user typed, and nobody says their national ID out loud on a
+        call: we know who they are from the number they rang on. So the id is
+        handed to `plan_summary` directly, which is the only reason a voice call
+        gets summarised at all.
+
+        Nothing here may raise. The call is already over, the caller has hung
+        up, and there is no one left to tell. A failed summary is a missing row,
+        not a failed call.
+
+        Three phases with the model call between them, holding no transaction.
+        Neon closes one left idle for five minutes and a slow provider can reach
+        that. Same shape as `end_chat_session` and the ingestion pipeline.
+        """
+        if not self._caller.national_id:
+            # The ordinary case for a number not on file. There is no row to
+            # write against and nothing about them is stored our side.
+            return
+
+        try:
+            from app.core.container import get_container
+            from app.summarizer.session_summary import (
+                generate_summary,
+                plan_summary,
+                store_summary,
+            )
+
+            container = get_container()
+
+            async with container.session() as session:
+                plan = await plan_summary(
+                    session,
+                    thread_id=self._thread_id,
+                    national_id=self._caller.national_id,
+                )
+
+            if plan is None:
+                return
+
+            summary = await generate_summary(plan)
+            if summary is None:
+                return
+
+            async with container.session() as session:
+                await store_summary(session, plan, summary)
+        except Exception:
+            logger.exception("Could not summarise voice call %s", self._thread_id)
 
     async def _watchdog(self) -> None:
         """End a call nobody is on any more.
@@ -267,6 +388,14 @@ class VoiceSession:
 
             chunk = message.get("bytes")
             if chunk:
+                # Dropped, not buffered. Replaying it afterwards would hand
+                # Gemini a question asked into a gap the caller now knows was
+                # dead air, seconds late and on top of whatever they said next.
+                # Ignoring it is what was asked for and what a person on hold
+                # expects.
+                if await self._holding_mic():
+                    continue
+
                 # 16 kHz mono little-endian 16-bit PCM. Anything else is
                 # accepted silently and comes back as gibberish, so the page
                 # and this string have to agree exactly.
@@ -278,6 +407,55 @@ class VoiceSession:
             text = message.get("text")
             if text:
                 await self._handle_control(session, text)
+
+    # ------------------------------------------------------------------
+    # the mic hold
+    # ------------------------------------------------------------------
+
+    async def _hold_mic(self, reason: str) -> None:
+        """Stop forwarding the caller to Gemini until the turn finishes."""
+        if self._mic_held:
+            return
+
+        self._mic_held = True
+        self._hold_deadline = time.monotonic() + self._settings.voice_ticket_lock_timeout_seconds
+        logger.info("Voice call %s: holding the mic (%s)", self._thread_id, reason)
+        await self._emit("mic_hold", {"on": True, "reason": reason})
+
+    async def _release_mic(self, reason: str) -> None:
+        if not self._mic_held:
+            return
+
+        self._mic_held = False
+        self._hold_deadline = 0.0
+        logger.info("Voice call %s: mic live again (%s)", self._thread_id, reason)
+        await self._emit("mic_hold", {"on": False, "reason": reason})
+
+    async def _holding_mic(self) -> bool:
+        """Is the caller's audio being dropped right now?
+
+        Checked per audio frame, which is every 32 ms, so this doubles as the
+        clock the timeout runs on. That is deliberate: a hold released by a
+        background task could outlive the socket it was muting, whereas this
+        can only ever fire while somebody is still talking into it.
+        """
+        if not self._mic_held:
+            return False
+
+        if time.monotonic() >= self._hold_deadline:
+            # Should never happen. It means the turn never completed, which on
+            # this path means the tool never came back, so the log line says so
+            # loudly rather than reporting a routine release.
+            logger.error(
+                "Voice call %s: ticket hold hit the %ds timeout without the turn "
+                "completing; giving the caller their mic back",
+                self._thread_id,
+                self._settings.voice_ticket_lock_timeout_seconds,
+            )
+            await self._release_mic("timeout")
+            return False
+
+        return True
 
     async def _handle_control(self, session: Any, raw: str) -> None:
         """Control messages from the page. Only used for the timing marker."""
@@ -359,10 +537,30 @@ class VoiceSession:
                 # exchange that was just cancelled; carried into the next turn
                 # they would classify a plain "sorry, what?" as an inquiry and
                 # attribute someone else's chunk count to it.
+                #
+                # A ticket that really landed is the exception and survives. It
+                # is not a claim about a cancelled exchange, it is a row in
+                # Zoho, and clearing the flag here lost the escalation off the
+                # inquiry log every time somebody spoke over the confirmation.
+                # The ticket count on the analytics page was quietly short by
+                # exactly the calls this whole change is about.
+                opened = self._turn_opened_ticket
                 self._reset_turn_tools()
+                self._turn_opened_ticket = opened
                 await self._emit("interrupted", {})
 
             if content.turn_complete:
+                # Release only when the model has actually ANSWERED: a turn
+                # that spoke and called no tool. The API also completes the
+                # turn that merely ended with the tool call, and the ones in
+                # between when one tool leads to another (create_ticket then
+                # the check). Releasing on those, which is what this used to
+                # do, opened the mic while the answer was still on its way --
+                # the exact window the hold exists to close. Checked before
+                # `_log_turn`, which clears the per-turn tool record.
+                if self._mic_held and self._first_audio_sent and not self._turn_tools:
+                    await self._release_mic("answer spoken")
+
                 await self._log_turn()
                 await self._emit("turn_complete", {})
 
@@ -406,12 +604,19 @@ class VoiceSession:
             # tried to open one, and a crash is the same kind of fact.
             self._turn_tools.append(call.name)
 
+            # Before the tool runs, not after. The gap this protects opens the
+            # moment she stops talking to call Zoho, and by the time it has
+            # answered the damage is already done.
+            if call.name in _MIC_HOLD_TOOLS:
+                await self._hold_mic(_MIC_HOLD_TOOLS[call.name])
+
             try:
                 outcome = await run_tool(
                     call.name,
                     args,
                     thread_id=self._thread_id,
                     caller_phone=self._caller.phone,
+                    caller_national_id=self._caller.national_id,
                     state=self._state,
                 )
             except Exception as exc:
