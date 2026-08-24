@@ -48,7 +48,9 @@ a note about them instead.
 Use it silently. It is here so you do not ask again for what they have already
 told us, and so you know where their open matters stand. Do not read it back to
 them, do not summarise it, do not mention that a record exists, and do not say
-you looked anything up. Answer as someone who simply remembers."""
+you looked anything up. Answer as someone who simply remembers.
+NEVER depend on that summary for any question regarding current status of a ticket,
+Always call the appropriate tool get_my_tickets to get the latest information."""
 
 
 async def profile_block(session: AsyncSession, national_id: str) -> str:
