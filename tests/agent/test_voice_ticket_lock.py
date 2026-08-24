@@ -22,6 +22,7 @@ from the caller and there are ways round it; a flag in this process is not.
 
 from __future__ import annotations
 
+import asyncio
 import json
 
 import pytest
@@ -41,6 +42,10 @@ DUPLICATE_WINDOW = 15
 class _Settings:
     gemini_api_key = "test-key"
     voice_ticket_lock_timeout_seconds = LOCK_TIMEOUT
+    # 0 disables the idle hangup, which doubles as the regression check that
+    # the watchdog still runs its hold-expiry duty with the idle check off --
+    # it used to return before the loop when this was <= 0.
+    voice_idle_timeout_seconds = 0
 
 
 class _FakeWebSocket:
@@ -403,30 +408,65 @@ async def test_the_hold_is_released_by_a_spoken_answer_turn(quiet_tools):
     assert voice._ws.events("mic_hold")[-1]["on"] is False
 
 
-async def test_the_turn_that_merely_called_the_tool_does_not_release(quiet_tools):
-    """The Live API completes the turn that ENDED with the tool call too.
+async def test_a_spoken_turn_releases_even_when_it_also_ran_the_tool(quiet_tools):
+    """The whole exchange can be ONE turn, and the release must accept that.
 
-    Releasing on that one -- which is what the original release-on-any-
-    turn_complete did -- opened the mic while the answer was still on its way,
-    and the caller could cancel the very reply they were waiting for. Same for
-    the in-between turns of a chain like create_ticket then the check: a turn
-    that ran a tool is not the answer, however much audio it carried.
+    Gemini put the one-second line, the get_my_tickets call and the entire
+    spoken answer into a single turn. A release condition that demanded a
+    tool-free turn -- which this code briefly had -- therefore never fired,
+    and the caller stayed muted for the rest of the call, with the hold banner
+    up and nothing they said going anywhere. Audio in the turn is the signal;
+    what else the turn did is not evidence against the answer having happened.
     """
     voice = _session()
-    await voice._hold_mic("opening a ticket")
-    # The announcing turn: she said "one second" (audio) and called the tool.
+    await voice._hold_mic("checking tickets")
     voice._first_audio_sent = True
-    voice._turn_tools = ["create_ticket"]
+    voice._turn_tools = ["get_my_tickets"]
 
     await voice._handle_server_message(_FakeLiveSession(), _turn_complete())
 
-    assert voice._mic_held is True
+    assert voice._mic_held is False
 
-    # And a silent turn does not release either, whatever else it did.
+
+async def test_a_silent_turn_does_not_release(quiet_tools):
+    """No audio means no answer yet, whatever else the turn carried."""
+    voice = _session()
+    await voice._hold_mic("opening a ticket")
     voice._first_audio_sent = False
+
     await voice._handle_server_message(_FakeLiveSession(), _turn_complete())
 
     assert voice._mic_held is True
+
+
+async def test_the_watchdog_expires_a_hold_on_time_not_on_frames(quiet_tools):
+    """The valve must not depend on the thing being muted.
+
+    The per-frame expiry check only runs when browser audio arrives, and a
+    page that goes quiet during a hold starves it -- which is exactly what
+    happened, and the caller stayed muted until they gave up and hung up. The
+    watchdog ticks on a clock, so a stuck hold now frees itself within one
+    tick whatever the page does.
+    """
+    import time as real_time
+
+    voice = _session()
+    await voice._hold_mic("checking tickets")
+    voice._hold_deadline = real_time.monotonic() - 1
+
+    task = asyncio.get_running_loop().create_task(voice._watchdog())
+    try:
+        # One watchdog tick is a 5s sleep; wait it out with margin rather than
+        # patching the clock for everything else in the process.
+        for _ in range(70):
+            if not voice._mic_held:
+                break
+            await asyncio.sleep(0.1)
+    finally:
+        task.cancel()
+
+    assert voice._mic_held is False
+    assert voice._ws.events("mic_hold")[-1]["reason"] == "timeout"
 
 
 async def test_the_hold_expires_on_its_own_if_the_turn_never_finishes(quiet_tools):

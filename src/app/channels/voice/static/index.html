@@ -275,7 +275,7 @@ const playing = new Set();
 
 let speaking = false, silenceAt = 0, stoppedAt = null, awaiting = false;
 let muted = false;
-let holdActive = false, holdDrainTimer = null;
+let draining = false, holdDrainTimer = null;
 let turns = 0, tickets = 0;
 let youTurn = null, botTurn = null;
 let timerId = null, startedAt = 0;
@@ -403,11 +403,12 @@ function onFrame(pcm) {
   const rms = Math.sqrt(sum / pcm.length);
   el('meterFill').style.width = Math.min(100, rms * 400) + '%';
 
-  // While the hold is on, nothing goes down the wire. The server drops frames
-  // during its half anyway; this covers the tail it cannot see, where the
-  // model finished GENERATING seconds ago but the browser is still PLAYING
-  // the answer out of its queue.
-  if (holdActive) return;
+  // Gated only during the playback drain AFTER the server has released. While
+  // the server's own hold is on, frames keep flowing and IT drops them: those
+  // arriving frames are also what drives its per-frame timeout valve, and an
+  // earlier version that went silent here starved that valve and turned a
+  // missed release into a permanently muted caller.
+  if (draining) return;
 
   if (rms > SPEECH_RMS) {
     speaking = true;
@@ -536,7 +537,7 @@ function stop() {
   settleTurns();
   // A call that ended mid-hold would otherwise leave the banner up for good,
   // saying the mic is held on a call that no longer exists.
-  holdActive = false;
+  draining = false;
   clearTimeout(holdDrainTimer);
   document.body.classList.remove('holding');
   el('meterFill').style.width = '0%';
@@ -790,7 +791,10 @@ wireToggle('toggleProfile', 'show-profile', 'voice.profile', 'Hide summary', 'Sh
 
 function setHold(on, reason) {
   if (on) {
-    holdActive = true;
+    // The server's half: it is dropping our frames itself, so we keep
+    // sending. Going quiet here starves the per-frame check that expires a
+    // stuck hold.
+    draining = false;
     clearTimeout(holdDrainTimer);
     document.body.classList.add('holding');
     el('holdWhy').textContent = reason || 'working';
@@ -800,10 +804,12 @@ function setHold(on, reason) {
 
   // The server is done, but done means GENERATED, not heard: the model writes
   // its whole answer faster than real time, so the release lands seconds
-  // before the last chunk plays. Keep the mic shut until the queue drains, or
-  // the caller talks over an answer the model already considers finished.
+  // before the last chunk plays. Our half: stop sending until the queue
+  // drains, or the caller talks over an answer the model already considers
+  // finished.
+  draining = true;
   const finish = () => {
-    holdActive = false;
+    draining = false;
     document.body.classList.remove('holding');
     // "timeout" means the turn never completed and the safety valve fired.
     // That is a bug worth seeing in red, not a routine release.

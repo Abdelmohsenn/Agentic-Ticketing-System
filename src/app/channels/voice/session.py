@@ -347,9 +347,10 @@ class VoiceSession:
         as busily as a conversation. Only somebody actually saying something
         counts, which is why `_last_activity` moves on transcripts alone.
         """
+        # No early return when the idle timeout is disabled: this loop also
+        # expires a stuck mic hold now, and that duty does not switch off with
+        # the idle check.
         timeout = self._settings.voice_idle_timeout_seconds
-        if timeout <= 0:
-            return
 
         while True:
             await asyncio.sleep(5)
@@ -367,8 +368,21 @@ class VoiceSession:
                 await self._emit("call_ended", {"reason": self._hangup})
                 raise _CallOver(self._hangup)
 
+            # The hold's safety valve, on a clock instead of on luck. It used
+            # to live only on the incoming-audio path, and the page stops
+            # sending audio the moment it hears "hold" -- so the one situation
+            # that needed the valve was also the one that starved it, and a
+            # hold that missed its release muted the caller for the rest of
+            # the call. This loop ticks every five seconds no matter what.
+            if self._mic_held and time.monotonic() >= self._hold_deadline:
+                logger.error(
+                    "Voice call %s: mic hold expired without a release; freeing the caller",
+                    self._thread_id,
+                )
+                await self._release_mic("timeout")
+
             quiet_for = time.monotonic() - self._last_activity
-            if quiet_for >= timeout:
+            if timeout > 0 and quiet_for >= timeout:
                 logger.info(
                     "Voice call %s idle for %.0fs, closing", self._thread_id, quiet_for
                 )
@@ -550,15 +564,19 @@ class VoiceSession:
                 await self._emit("interrupted", {})
 
             if content.turn_complete:
-                # Release only when the model has actually ANSWERED: a turn
-                # that spoke and called no tool. The API also completes the
-                # turn that merely ended with the tool call, and the ones in
-                # between when one tool leads to another (create_ticket then
-                # the check). Releasing on those, which is what this used to
-                # do, opened the mic while the answer was still on its way --
-                # the exact window the hold exists to close. Checked before
-                # `_log_turn`, which clears the per-turn tool record.
-                if self._mic_held and self._first_audio_sent and not self._turn_tools:
+                # Release on a turn that SPOKE. A silent turn_complete keeps
+                # the hold, because the answer has not happened yet.
+                #
+                # Deliberately NOT "spoke and called no tool". That stricter
+                # condition muted a caller for good: Gemini put the one-second
+                # line, the tool call and the whole answer into a single turn,
+                # so no tool-free turn ever completed and nothing released.
+                # The case this readmits -- a turn_complete landing between
+                # the announcement and the answer -- is a one-to-two-second
+                # window that the page's playback drain and the duplicate
+                # guard both cover, which is survivable in a way a permanent
+                # mute is not.
+                if self._mic_held and self._first_audio_sent:
                     await self._release_mic("answer spoken")
 
                 await self._log_turn()
