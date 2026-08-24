@@ -101,6 +101,11 @@ def voice(monkeypatch):
 
     class _Settings:
         gemini_api_key = "test-key"
+        # Read when a create_ticket call puts the mic on hold. Present here
+        # rather than left to a default in `Settings`, because .env is the only
+        # source of truth for these and a fake that quietly invents one would
+        # keep passing after the real setting was removed.
+        voice_ticket_lock_timeout_seconds = 25
 
     session = session_mod.VoiceSession(
         _FakeWebSocket(), _Settings(), Caller(phone="01150000123")
